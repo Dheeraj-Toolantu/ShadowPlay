@@ -84,7 +84,13 @@ class RunScreen(
     private var music: Track? = null
     private var boostsUsed = ArrayList<String>()
 
-    private val pauseBtn = Button(icon = Icon.PAUSE, style = ButtonStyle.ROUND) { pause() }
+    private val pauseBtn = Button(icon = Icon.PAUSE, style = ButtonStyle.GHOST) { pause() }.apply { iconColor = 0xFFFFFFFF.toInt() }
+    private var comboBannerT = 0f
+    private var comboBannerN = 0
+    private var comboPts = 0
+    private var comboShownPts = 0
+    private class Ripple(val x: Float, val y: Float, var t: Float, val hit: Boolean)
+    private val ripples = ArrayList<Ripple>()
     private val tmp = RectF()
 
     init {
@@ -130,7 +136,7 @@ class RunScreen(
     }
 
     override fun layout() {
-        pauseBtn.set(22f, Game.top + 22f, 86f, 86f)
+        pauseBtn.set(Game.W - 98f, Game.top + 20f, 78f, 78f)
     }
 
     override fun enter() {
@@ -183,6 +189,12 @@ class RunScreen(
 
     /** Resolves a tap to a glass panel: padded hit-rects first (nearest wins), then a proximity fallback. */
     fun tap(x: Float, y: Float): Boolean {
+        val hit = tapTarget(x, y)
+        if (ripples.size < 6) ripples.add(Ripple(x, y, 0f, hit))
+        return hit
+    }
+
+    private fun tapTarget(x: Float, y: Float): Boolean {
         var best: Obstacle? = null
         var bestScore = Float.MAX_VALUE
         for (o in sim.obstacles) {
@@ -240,6 +252,9 @@ class RunScreen(
         if (coinPulse > 0f) coinPulse = max(0f, coinPulse - dt * 4f)
         if (comboPulse > 0f) comboPulse = max(0f, comboPulse - dt * 3f)
         if (oopsT > 0f) oopsT -= dt
+        if (comboBannerT > 0f) comboBannerT -= dt
+        for (rp in ripples) rp.t += dt
+        ripples.removeAll { it.t > 0.45f }
         if (sim.tier >= 3) playMusic(Track.RUN_HIGH)
         Game.audio.duck(if (sim.timeScale < 0.8f) 0.45f else 1f)
 
@@ -294,6 +309,7 @@ class RunScreen(
                     r.glass.shatter(o, r.world, reduced, sim.speed)
                     project(o.x, 1.6f, o.z, pt)
                     popup("+${e.value}", pt[0], pt[1] - 30f, r.glass.colorOf(g, r.world), 36f, false)
+                    comboPts += e.value
                     if (!reduced) fx.burst(pt[0], pt[1], 12, 420f, r.glass.colorOf(g, r.world), Particles.Kind.SPARK, 0.5f, 6f)
                     r.shake = max(r.shake, if (g == GlassType.ARMOURED || g == GlassType.REINFORCED) 0.35f else 0.18f)
                     a.haptic(if (g == GlassType.ARMOURED) 28 else 16, g == GlassType.ARMOURED)
@@ -315,10 +331,9 @@ class RunScreen(
                 EvType.COMBO -> {
                     a.play(Sfx.COMBO, 0.8f, (0.9f + e.value * 0.05f).coerceAtMost(1.6f))
                     comboPulse = 1f
-                    if (e.text != null) {
-                        showBanner("${e.value}x COMBO!", e.text, Theme.ORANGE, 1.3f)
-                        a.haptic(25, true)
-                    }
+                    e.text?.removePrefix("+")?.toIntOrNull()?.let { comboPts += it }
+                    if (e.value >= 3) { comboBannerT = 1.4f; comboBannerN = e.value; comboShownPts = comboPts }
+                    if (e.text != null) a.haptic(25, true)
                 }
                 EvType.SLOWMO -> {
                     a.play(Sfx.SLOWMO)
@@ -370,7 +385,7 @@ class RunScreen(
                     oopsT = 2.2f
                     flash = 0.3f; flashColor = Theme.ALERT
                 }
-                EvType.COMBO_END -> {}
+                EvType.COMBO_END -> comboPts = 0
             }
         }
     }
@@ -411,6 +426,8 @@ class RunScreen(
         drawSlowmo(c)
         drawFlyers(c)
         drawPopups(c)
+        drawRipples(c)
+        drawComboBanner(c)
         if (phase != Phase.OVER) drawHud(c)
         drawTutorial(c)
         drawBanner(c)
@@ -494,57 +511,131 @@ class RunScreen(
     }
 
     private fun drawHud(c: Canvas) {
-        val top = Game.top + 22f
-        // score (top centre)
-        Theme.hudCard(c, Game.W / 2 - 130f, top, Game.W / 2 + 130f, top + 96f, 22f)
-        Theme.drawText(c, "SCORE", Game.W / 2, top + 28f, 20f, Theme.TEXT_DIM, Theme.Font.HEAD)
-        Theme.drawPunch(c, "%,d".format(shownScore.toInt()), Game.W / 2, top + 80f, 50f, 0xFFFFFFFF.toInt(), 0xFFB8E8FF.toInt(), glow = Theme.CYAN, skew = 0f)
-        // combo
-        if (sim.combo >= 2) {
-            val cy = top + 140f
-            val s = 1f + comboPulse * 0.25f
-            Theme.drawPunch(c, "${sim.combo}x COMBO", Game.W / 2, cy, 42f * s, 0xFFFFE6A0.toInt(), Theme.ORANGE, glow = Theme.ORANGE)
-            val frac = (sim.comboT / com.glassbreaker.core.Effects.comboWindow(Game.profile.level(Upgrade.COMBO_TIME))).coerceIn(0f, 1f)
-            Theme.progressBar(c, Game.W / 2 - 90f, cy + 14f, 180f, 12f, frac, Theme.ORANGE)
+        val p = Game.profile
+        val top = Game.top + 20f
+        // --- row 1: avatar + name/level (left), distance pill + pause (right)
+        val ax = 60f; val ay = top + 39f
+        Theme.fill.shader = null
+        Theme.fill.color = 0xFF2A1A5A.toInt()
+        c.drawCircle(ax, ay, 38f, Theme.fill)
+        c.save()
+        tmpPath.reset(); tmpPath.addCircle(ax, ay, 35f, android.graphics.Path.Direction.CW)
+        c.clipPath(tmpPath)
+        com.glassbreaker.render.RunnerArt.drawFront(c, ax, ay + 1.6f * 120f + 6f, 120f, r.character, 0f)
+        c.restore()
+        Theme.stroke.shader = null; Theme.stroke.strokeWidth = 3f; Theme.stroke.color = 0xFFFFC531.toInt()
+        c.drawCircle(ax, ay, 37f, Theme.stroke)
+        Theme.drawText(c, r.character.name, ax + 48f, top + 30f, 26f, Theme.TEXT, Theme.Font.HEAD, Paint.Align.LEFT)
+        Theme.drawText(c, "Lv. ${p.playerLevel()}", ax + 48f, top + 56f, 20f, Theme.TEXT_DIM, Theme.Font.BODY_BOLD, Paint.Align.LEFT)
+        Theme.progressBar(c, ax + 48f, top + 64f, 130f, 10f, p.levelProgress(), Theme.GOLD)
+        // distance pill with flag
+        val dx1 = Game.W - 110f; val dx0 = dx1 - 196f
+        Theme.hudCard(c, dx0, top + 8f, dx1, top + 70f, 31f)
+        // checkered flag
+        Theme.roundRect(c, dx0 + 22f, top + 20f, dx0 + 26f, top + 60f, 2f, 0xFFE8E8F0.toInt())
+        for (fy in 0 until 3) for (fx in 0 until 4) {
+            val col = if ((fx + fy) % 2 == 0) 0xFFFFFFFF.toInt() else 0xFF20203A.toInt()
+            val x0 = dx0 + 26f + fx * 7f; val y0 = top + 20f + fy * 7f + kotlin.math.sin(t * 6f + fx) * 1.5f
+            Theme.roundRect(c, x0, y0, x0 + 7f, y0 + 7f, 0f, col)
         }
-        // coins + distance (top right)
-        val rx = Game.W - 22f
-        Theme.hudCard(c, rx - 200f, top, rx, top + 60f, 30f, border = 0x66FFC531)
+        Theme.drawText(c, "%,d m".format(sim.stats.distance.toInt()), dx1 - 18f, top + 52f, 34f, Theme.TEXT, Theme.Font.TITLE, Paint.Align.RIGHT)
+        // pause: blue rounded square behind the ghost button
+        tmp.set(pauseBtn.x, pauseBtn.y, pauseBtn.x + pauseBtn.w, pauseBtn.y + pauseBtn.h)
+        Theme.fill.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, 0xFF4A8CFF.toInt(), 0xFF1A44C8.toInt(), Shader.TileMode.CLAMP)
+        c.drawRoundRect(tmp, 20f, 20f, Theme.fill)
+        Theme.fill.shader = null
+        Theme.stroke.strokeWidth = 2.5f; Theme.stroke.color = 0xAAFFFFFF.toInt()
+        c.drawRoundRect(tmp, 20f, 20f, Theme.stroke)
+        // --- row 2: [xN multiplier | score | coins]
+        val by0 = top + 92f; val by1 = by0 + 74f
+        val bx0 = 26f; val bx1 = Game.W - 26f
+        Theme.hudCard(c, bx0, by0, bx1, by1, 24f)
+        val mult = maxOf(1, sim.combo)
+        val ms = 1f + comboPulse * 0.2f
+        tmp.set(bx0 + 8f, by0 + 8f, bx0 + 118f, by1 - 8f)
+        Theme.fill.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, 0xFF5A3A00.toInt(), 0xFF2A1600.toInt(), Shader.TileMode.CLAMP)
+        c.drawRoundRect(tmp, 16f, 16f, Theme.fill)
+        Theme.fill.shader = null
+        Theme.drawPunch(c, "x$mult", tmp.centerX(), tmp.bottom - 12f, 44f * ms, 0xFFFFF2A0.toInt(), 0xFFFFA000.toInt(), glow = if (mult > 1) Theme.ORANGE else 0, skew = 0f)
+        if (sim.combo >= 2) {
+            val frac = (sim.comboT / com.glassbreaker.core.Effects.comboWindow(p.level(Upgrade.COMBO_TIME))).coerceIn(0f, 1f)
+            Theme.roundRect(c, tmp.left + 6f, tmp.bottom + 2f, tmp.left + 6f + (tmp.width() - 12f) * frac, tmp.bottom + 6f, 2f, Theme.ORANGE)
+        }
+        Theme.drawText(c, "%,d".format(shownScore.toInt()), bx0 + 290f, by1 - 20f, 46f, Theme.TEXT, Theme.Font.TITLE)
         val cs = 1f + coinPulse * 0.25f
-        Theme.coin(c, rx - 168f, top + 30f, 20f * cs)
-        Theme.drawText(c, "%,d".format(sim.stats.coins), rx - 18f, top + 42f, 34f, Theme.GOLD, Theme.Font.TITLE, Paint.Align.RIGHT)
-        Theme.hudCard(c, rx - 200f, top + 70f, rx, top + 120f, 25f)
-        Icons.draw(c, Icon.ROAD, rx - 170f, top + 95f, 30f, Theme.CYAN)
-        Theme.drawText(c, "${sim.stats.distance.toInt()} m", rx - 18f, top + 107f, 30f, Theme.TEXT, Theme.Font.TITLE, Paint.Align.RIGHT)
-        // power-up timers (left column under pause)
-        var py = top + 120f
+        Theme.coin(c, bx1 - 190f, (by0 + by1) / 2, 22f * cs)
+        Theme.drawText(c, "%,d".format(sim.stats.coins), bx1 - 22f, by1 - 22f, 40f, Theme.GOLD, Theme.Font.TITLE, Paint.Align.RIGHT)
+        // tier chip
+        if (!sim.tutorialActive) {
+            val tierName = Difficulty.tierNames[sim.tier]
+            val txt = "$tierName  ·  ${"%.2f".format(sim.speed / Tuning.BASE_SPEED)}x"
+            val tw = Theme.textWidth(txt, 20f) + 30f
+            Theme.hudCard(c, bx1 - tw, by1 + 10f, bx1, by1 + 44f, 17f, alpha = 0.85f, border = 0x55FF7A1A)
+            Theme.drawText(c, txt, bx1 - tw / 2, by1 + 34f, 20f, if (sim.tier >= 3) Theme.ORANGE else Theme.TEXT_DIM, Theme.Font.HEAD)
+        }
+        // power-up timers (left column)
+        var py = by1 + 14f
         fun timer(k: PowerUp, left: Float, total: Float) {
             if (left <= 0f) return
             val col = r.powerColor(k)
-            val cx = 22f + 43f; val cy = py + 40f
+            val cx = 26f + 36f; val cy = py + 36f
             Theme.fill.shader = null
-            Theme.fill.color = 0xB30A0F2E.toInt()
-            c.drawCircle(cx, cy, 36f, Theme.fill)
+            Theme.fill.color = 0xC0140A3A.toInt()
+            c.drawCircle(cx, cy, 33f, Theme.fill)
             Theme.stroke.shader = null
             Theme.stroke.strokeWidth = 6f
             Theme.stroke.color = Theme.withAlpha(col, 0.25f)
-            c.drawCircle(cx, cy, 33f, Theme.stroke)
+            c.drawCircle(cx, cy, 30f, Theme.stroke)
             Theme.stroke.color = col
-            tmp.set(cx - 33f, cy - 33f, cx + 33f, cy + 33f)
+            tmp.set(cx - 30f, cy - 30f, cx + 30f, cy + 30f)
             val blink = left < 2f && ((t * 8f).toInt() % 2 == 0)
             if (!blink) c.drawArc(tmp, -90f, 360f * (left / total).coerceIn(0f, 1f), false, Theme.stroke)
-            Icons.draw(c, r.powerIcon(k), cx, cy, 34f, 0xFFFFFFFF.toInt())
-            py += 86f
+            Icons.draw(c, r.powerIcon(k), cx, cy, 30f, 0xFFFFFFFF.toInt())
+            py += 78f
         }
-        timer(PowerUp.SHIELD, sim.shieldT, com.glassbreaker.core.Effects.shieldDuration(Game.profile.level(Upgrade.SHIELD_TIME)))
-        timer(PowerUp.MAGNET, sim.magnetT, com.glassbreaker.core.Effects.magnetDuration(Game.profile.level(Upgrade.MAGNET_RANGE)))
+        timer(PowerUp.SHIELD, sim.shieldT, com.glassbreaker.core.Effects.shieldDuration(p.level(Upgrade.SHIELD_TIME)))
+        timer(PowerUp.MAGNET, sim.magnetT, com.glassbreaker.core.Effects.magnetDuration(p.level(Upgrade.MAGNET_RANGE)))
         timer(PowerUp.MULTIBALL, sim.multiT, PowerUp.MULTIBALL.baseDuration)
         timer(PowerUp.SLOWMO, sim.slowPowerT, PowerUp.SLOWMO.baseDuration)
-        // tier strip
-        if (!sim.tutorialActive) {
-            val tierName = Difficulty.tierNames[sim.tier]
-            Theme.hudCard(c, rx - 200f, top + 130f, rx, top + 166f, 18f, alpha = 0.8f, border = 0x44FF7A1A)
-            Theme.drawText(c, "$tierName  ·  ${"%.2f".format(sim.speed / Tuning.BASE_SPEED)}x", rx - 100f, top + 155f, 20f, if (sim.tier >= 3) Theme.ORANGE else Theme.TEXT_DIM, Theme.Font.HEAD)
+    }
+
+    private val tmpPath = android.graphics.Path()
+
+    /** Tilted "COMBO xN / +points" slash banner (left side), as in the key art. */
+    private fun drawComboBanner(c: Canvas) {
+        if (comboBannerT <= 0f) return
+        val age = 1.4f - comboBannerT
+        val k = if (age < 0.22f) easeOutBack(age / 0.22f) else 1f
+        val a = min(1f, comboBannerT / 0.3f)
+        val cx = 220f; val cy = Game.top + 330f
+        c.save()
+        c.rotate(-12f, cx, cy)
+        c.scale(k, k, cx, cy)
+        // red slash ribbon
+        tmpPath.reset()
+        tmpPath.moveTo(cx - 200f, cy + 18f); tmpPath.lineTo(cx + 210f, cy + 4f); tmpPath.lineTo(cx + 190f, cy + 62f); tmpPath.lineTo(cx - 170f, cy + 70f); tmpPath.close()
+        Theme.fill.shader = LinearGradient(cx - 200f, 0f, cx + 210f, 0f, Theme.withAlpha(0x00E8102A, a), Theme.withAlpha(0xFFE8102A.toInt(), a), Shader.TileMode.CLAMP)
+        c.drawPath(tmpPath, Theme.fill)
+        Theme.fill.shader = null
+        Theme.drawPunch(c, "COMBO x$comboBannerN", cx, cy, 66f, 0xFFFFF4B0.toInt(), 0xFFFFA000.toInt(), glow = Theme.ORANGE, alpha = a)
+        Theme.drawPunch(c, "+%,d".format(comboShownPts), cx + 30f, cy + 56f, 42f, 0xFFFFFFFF.toInt(), 0xFFFFD0D0.toInt(), alpha = a)
+        c.restore()
+    }
+
+    private fun drawRipples(c: Canvas) {
+        for (rp in ripples) {
+            val k = rp.t / 0.45f
+            val col = if (rp.hit) Theme.CYAN else 0xAAFFFFFF.toInt()
+            Theme.stroke.shader = null
+            for (q in 0 until 3) {
+                val rr = 14f + q * 16f + k * 40f
+                Theme.stroke.strokeWidth = 5f - q
+                Theme.stroke.color = Theme.withAlpha(col, (1f - k) * (1f - q * 0.25f))
+                c.drawCircle(rp.x, rp.y, rr, Theme.stroke)
+            }
+            Theme.fill.shader = null
+            Theme.fill.color = Theme.withAlpha(0xFFFFFFFF.toInt(), 1f - k)
+            c.drawCircle(rp.x, rp.y, 7f, Theme.fill)
         }
     }
 

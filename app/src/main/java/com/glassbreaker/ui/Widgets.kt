@@ -33,7 +33,7 @@ abstract class Widget {
     abstract fun touch(e: TouchEvent): Boolean
 }
 
-enum class ButtonStyle { PRIMARY, SECONDARY, GREEN, ROUND, TILE, GHOST }
+enum class ButtonStyle { PRIMARY, SECONDARY, GREEN, ROUND, TILE, GHOST, MENU }
 
 /** Button with pressed / disabled / selected (focused) states. */
 class Button(
@@ -98,6 +98,7 @@ class Button(
             ButtonStyle.ROUND -> round(c, a)
             ButtonStyle.TILE -> tile(c, a)
             ButtonStyle.GHOST -> ghost(c, a)
+            ButtonStyle.MENU -> menu(c, a)
         }
         badge?.let {
             val br = 16f
@@ -187,12 +188,43 @@ class Button(
     }
 
     private fun tile(c: Canvas, a: Float) {
-        Theme.panel(c, x, y, x + w, y + h, 22f, if (selected) Theme.GOLD else accent, 0xF01A2A66.toInt(), 0xF00A1030.toInt(), a)
+        Theme.panel(c, x, y, x + w, y + h, 22f, if (selected) Theme.GOLD else accent, 0xF0341E7A.toInt(), 0xF0140A3C.toInt(), a)
         Theme.glow(c, x + w / 2, y + h * 0.4f, minOf(w, h) * 0.5f, accent, 0.18f * a)
         val lbl = label
         val iconY = if (lbl != null) y + h * 0.42f else y + h / 2
         icon?.let { Icons.draw(c, it, x + w / 2, iconY, minOf(w, h) * (if (lbl != null) 0.42f else 0.55f), if (iconColor == Theme.TEXT) accent else iconColor, a) }
         if (lbl != null) Theme.drawText(c, lbl, x + w / 2, y + h - h * 0.12f, if (textSize > 0) textSize else h * 0.18f, Theme.TEXT, Theme.Font.HEAD, alpha = a)
+    }
+
+    /** Purple pill with a coloured icon disc on the left and a left-aligned label. */
+    private fun menu(c: Canvas, a: Float) {
+        val rad = h / 2
+        rect.set(x, y + 5f, x + w, y + h + 5f)
+        Theme.fill.shader = null
+        Theme.fill.color = Theme.withAlpha(0xFF1E0A4A.toInt(), a)
+        c.drawRoundRect(rect, rad, rad, Theme.fill)
+        rect.set(x, y, x + w, y + h)
+        Theme.fill.shader = LinearGradient(0f, y, 0f, y + h, Theme.withAlpha(if (selected) 0xFFA060FF.toInt() else 0xFF8A4CF0.toInt(), a), Theme.withAlpha(0xFF4A1EA8.toInt(), a), Shader.TileMode.CLAMP)
+        c.drawRoundRect(rect, rad, rad, Theme.fill)
+        Theme.fill.shader = null
+        Theme.fill.color = Theme.withAlpha(0x33FFFFFF, a)
+        rect.set(x + rad * 0.6f, y + h * 0.08f, x + w - rad * 0.6f, y + h * 0.4f)
+        c.drawRoundRect(rect, h * 0.16f, h * 0.16f, Theme.fill)
+        Theme.stroke.shader = null
+        Theme.stroke.strokeWidth = 2.5f
+        Theme.stroke.color = Theme.withAlpha(0xAAD8C0FF.toInt(), a)
+        rect.set(x + 1f, y + 1f, x + w - 1f, y + h - 1f)
+        c.drawRoundRect(rect, rad, rad, Theme.stroke)
+        val ir = h * 0.36f
+        val icx = x + rad + 4f
+        val icy = y + h / 2
+        Theme.fill.shader = android.graphics.RadialGradient(icx - ir * 0.3f, icy - ir * 0.3f, ir * 1.4f, Theme.withAlpha(Theme.lerpColor(accent, 0xFFFFFFFF.toInt(), 0.35f), a), Theme.withAlpha(accent, a), Shader.TileMode.CLAMP)
+        c.drawCircle(icx, icy, ir, Theme.fill)
+        Theme.fill.shader = null
+        icon?.let { Icons.draw(c, it, icx, icy, ir * 1.15f, 0xFFFFFFFF.toInt(), a) }
+        val ts = if (textSize > 0) textSize else h * 0.4f
+        label?.let { Theme.drawText(c, it, icx + ir + 22f, y + h / 2 + ts * 0.36f, ts, Theme.TEXT, Theme.Font.TITLE, Paint.Align.LEFT, outline = 0x66000000, outlineW = ts * 0.1f, alpha = a) }
+        Icons.draw(c, Icon.RIGHT, x + w - rad, y + h / 2, h * 0.34f, Theme.withAlpha(0xFFFFFFFF.toInt(), 0.7f), a)
     }
 
     private fun ghost(c: Canvas, a: Float) {

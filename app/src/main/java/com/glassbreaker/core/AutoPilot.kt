@@ -12,6 +12,8 @@ class AutoPilot(private val sim: RunSim) {
     private var steps: MutableList<PlanStep> = ArrayList()
     private var clock = 0f
     var planFailures = 0; private set
+    /** When false the pilot still steers but never fires (used for screenshots). */
+    var fire = true
 
     fun update(dt: Float) {
         val scaled = dt * sim.timeScale
@@ -21,7 +23,7 @@ class AutoPilot(private val sim: RunSim) {
         val due = steps.filter { it.time <= clock + 1e-4f }
         for (st in due) sim.swipe(st.action)
         steps.removeAll(due)
-        shoot()
+        if (fire) shoot()
     }
 
     private fun replan() {
@@ -38,7 +40,7 @@ class AutoPilot(private val sim: RunSim) {
         if (!sim.canFire()) return
         val target = sim.obstacles.filter { it.isGlass && it.state == 0 && it.z - sim.s in 1.5f..Tuning.TARGET_RANGE }
             .filter { sim.pendingDamage(it) < it.hp - 1e-3f }
-            .minByOrNull { it.z } ?: return
+            .minWithOrNull(compareBy({ it.z }, { kotlin.math.abs(it.lane - sim.lane) })) ?: return
         sim.shoot(target)
     }
 

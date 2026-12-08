@@ -21,6 +21,18 @@ There are no on-screen gameplay buttons; everything is a gesture.
 Input priority: UI first, then swipe, then glass tap. A swipe that starts on glass is still a swipe.
 Taps use padded hit areas, so small, far panels are easy to hit.
 
+## Look
+
+The Neon City world uses a sunset palette: purple and orange sky, golden glowing lane lines, star
+coins, lava-cracked damaged road, striped barricades, and a train running on an elevated track.
+
+- **Run HUD:** avatar with name, level and XP bar; a checkered-flag distance pill; a blue pause
+  button; a bar with the `xN` combo multiplier, score and coins.
+- **Combo banner:** a tilted gold `COMBO xN` with a red ribbon that shows the points earned.
+- **Tap ripple:** shown wherever you tap.
+- **Home:** a big PLAY button, then purple menu rows for Missions, Upgrade, Characters and Shop.
+- **How to Play:** gesture cards plus a feature grid.
+
 ## Features
 
 - **Glass types.**
@@ -32,6 +44,7 @@ Taps use padded hit areas, so small, far panels are easy to hit.
   - Mystery: safe random reward.
   - Moving panels that slide between lanes.
   - Linked multi-panel walls that break as a chain.
+  - Boss glass: every 1,000 m a full-width, 8-hit wall with a health bar and a robot behind it.
 - **Shards and effects.** Pooled, pre-fractured shards fly radially from the impact point and
   bounce on the road. Impact flashes, cracks, sparks and screen shake. The *reduced effects*
   setting halves all of this.
@@ -87,6 +100,7 @@ Taps use padded hit areas, so small, far panels are easy to hit.
 
 | | | |
 |---|---|---|
+| ![](docs/screenshots/08b_run_boss_glass.png) | ![](docs/screenshots/20_how_to_play.png) | ![](docs/screenshots/08_run_combo_tier3.png) |
 | ![](docs/screenshots/04_tutorial_tap_glass.png) | ![](docs/screenshots/09_run_temple.png) | ![](docs/screenshots/10_run_frozen.png) |
 | ![](docs/screenshots/11_run_space.png) | ![](docs/screenshots/12_run_bridge.png) | ![](docs/screenshots/14_game_over.png) |
 | ![](docs/screenshots/15_results.png) | ![](docs/screenshots/21_world_select.png) | ![](docs/screenshots/24_upgrades.png) |

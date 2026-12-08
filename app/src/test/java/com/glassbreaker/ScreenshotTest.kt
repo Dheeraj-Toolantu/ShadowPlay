@@ -168,6 +168,15 @@ class ScreenshotTest {
             assertTrue("tapping glass throws", rs.sim.balls.size > before || rs.sim.balls.isNotEmpty())
         }
         botRun("neon", 75f, 11); shot("08_run_combo_tier3")
+        // boss glass wall: bot runs toward the 1000 m mark, capture when the boss is close
+        val boss = botRun("neon", 4f, 13)
+        var g2 = 0
+        while (g2++ < 60 * 120 && !boss.sim.over && boss.sim.stats.distance < 860f) run(1f / 60f, 1f / 60f)
+        boss.bot?.fire = false // hold fire so the wall is intact on camera
+        g2 = 0
+        while (g2++ < 60 * 30 && !boss.sim.over && boss.sim.obstacles.none { it.glass == com.glassbreaker.core.GlassType.BOSS && it.hp > 0f && it.z - boss.sim.stats.distance < 12f }) run(1f / 60f, 1f / 60f)
+        assertTrue("boss glass should appear", boss.sim.obstacles.any { it.glass == com.glassbreaker.core.GlassType.BOSS })
+        shot("08b_run_boss_glass")
         botRun("temple", 12f, 3); shot("09_run_temple")
         botRun("frozen", 14f, 4); shot("10_run_frozen")
         botRun("space", 16f, 5); shot("11_run_space")

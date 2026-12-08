@@ -60,6 +60,7 @@ object Textures {
 
     fun coinFrames(): List<Bitmap> = coinFrames ?: List(12) { i ->
         val b = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888)
+        f.reset(); f.isAntiAlias = true
         val c = Canvas(b)
         val a = i / 12f * 2f * PI.toFloat()
         val w = kotlin.math.abs(cos(a)).coerceAtLeast(0.12f)
@@ -77,10 +78,15 @@ object Textures {
         s.color = 0xFFD98200.toInt()
         r.set(cx - rad * w * 0.68f, cy - rad * 0.68f, cx + rad * w * 0.68f, cy + rad * 0.68f)
         c.drawOval(r, s)
-        if (w > 0.4f) {
-            f.color = 0xFFE08A00.toInt()
-            r.set(cx - rad * w * 0.16f, cy - rad * 0.36f, cx + rad * w * 0.16f, cy + rad * 0.36f)
-            c.drawRoundRect(r, 3f, 3f, f)
+        if (w > 0.3f) { // embossed star
+            c.save()
+            c.scale(w, 1f, cx, cy)
+            Theme.starPath(p, cx, cy + 1.5f, rad * 0.5f)
+            f.color = 0xFFC86E00.toInt(); c.drawPath(p, f)
+            Theme.starPath(p, cx, cy, rad * 0.5f)
+            f.shader = LinearGradient(0f, cy - rad * 0.5f, 0f, cy + rad * 0.5f, 0xFFFFF8C8.toInt(), 0xFFFFB800.toInt(), Shader.TileMode.CLAMP)
+            c.drawPath(p, f); f.shader = null
+            c.restore()
         }
         f.color = 0xCCFFFFFF.toInt()
         c.drawCircle(cx - rad * w * 0.35f, cy - rad * 0.4f, 4.5f, f)
@@ -221,7 +227,7 @@ object Textures {
         c.drawRect(0f, 0f, bw, bh, f)
         f.shader = null
         // stars
-        val starCount = when (w.scenery) { Scenery.SPACE -> 260; Scenery.TEMPLE -> 40; else -> 140 }
+        val starCount = when (w.scenery) { Scenery.SPACE -> 260; Scenery.TEMPLE -> 40; Scenery.CITY -> 50; else -> 140 }
         for (i in 0 until starCount) {
             val sx = rnd.nextFloat() * bw
             val sy = rnd.nextFloat() * hz * (if (w.scenery == Scenery.SPACE) 1f else 0.7f)
@@ -230,10 +236,23 @@ object Textures {
         }
         when (w.scenery) {
             Scenery.CITY -> {
-                moon(c, bw * 0.72f, hz * 0.28f, 54f, 0xFFF4F0FF.toInt(), 0xFF9FA8E8.toInt())
-                skyline(c, rnd, bw, hz, 0.55f, 0xFF2A1F5E.toInt(), 0f, w)
-                glowBand(c, bw, hz, w.neonB, 0.35f)
-                skyline(c, rnd, bw, hz, 0.36f, 0xFF140F33.toInt(), 0.5f, w)
+                // sunset: low sun, glowing cloud streaks, layered purple skyline with warm windows
+                Theme.glow(c, bw * 0.5f, hz * 0.9f, 420f, 0xFFFF9A40.toInt(), 0.75f)
+                f.shader = RadialGradient(bw * 0.5f, hz * 0.84f, 95f, 0xFFFFF0B0.toInt(), 0xFFFF7A3A.toInt(), Shader.TileMode.CLAMP)
+                c.drawCircle(bw * 0.5f, hz * 0.84f, 90f, f)
+                f.shader = null
+                for (k in 0 until 7) {
+                    val cy = hz * (0.18f + k * 0.09f) + rnd.nextFloat() * 20f
+                    val cx = rnd.nextFloat() * bw
+                    val cw = 180f + rnd.nextFloat() * 260f
+                    f.shader = LinearGradient(cx - cw / 2, 0f, cx + cw / 2, 0f, intArrayOf(0, Theme.withAlpha(if (k > 3) 0xFFFFB070.toInt() else 0xFFE070C0.toInt(), 0.55f), 0), null, Shader.TileMode.CLAMP)
+                    r.set(cx - cw / 2, cy, cx + cw / 2, cy + 10f + rnd.nextFloat() * 14f)
+                    c.drawRoundRect(r, 12f, 12f, f)
+                }
+                f.shader = null
+                skyline(c, rnd, bw, hz, 0.7f, 0xFF5A2A72.toInt(), 0.25f, w)
+                glowBand(c, bw, hz, 0xFFFF7A3A.toInt(), 0.35f)
+                skyline(c, rnd, bw, hz, 0.42f, 0xFF2A1240.toInt(), 0.7f, w)
             }
             Scenery.TEMPLE -> {
                 Theme.glow(c, bw * 0.5f, hz * 0.86f, 260f, 0xFFFFB347.toInt(), 0.6f)

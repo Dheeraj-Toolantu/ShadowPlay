@@ -45,6 +45,7 @@ class GlassFx(private val d: Draw3D) {
         GlassType.NEON -> w.neonB
         GlassType.ARMOURED -> 0xFFFFB347.toInt()
         GlassType.MYSTERY -> 0xFFFFC531.toInt()
+        GlassType.BOSS -> 0xFFB46BFF.toInt()
         else -> w.glass
     }
 
@@ -175,11 +176,13 @@ class GlassFx(private val d: Draw3D) {
         val l = r.left; val tp = r.top; val rt = r.right; val b = r.bottom
         val wpx = rt - l; val hpx = b - tp
         if (o.state == 0) {
-            // glass body
+            if (o.glass == GlassType.BOSS) bossBehind(c, o, l, tp, rt, b, t, a)
+            // glass body: bright blue pane with an inner glow
             val pulse = if (o.glass == GlassType.NEON) 0.12f * sin(t * 6f) else 0f
-            d.fill.shader = LinearGradient(l, tp, rt, b, Theme.withAlpha(Theme.lerpColor(color, 0xFFFFFFFF.toInt(), 0.25f), a * (0.5f + pulse)), Theme.withAlpha(color, a * 0.2f), Shader.TileMode.CLAMP)
+            d.fill.shader = LinearGradient(l, tp, rt, b, Theme.withAlpha(Theme.lerpColor(color, 0xFFFFFFFF.toInt(), 0.3f), a * (0.62f + pulse)), Theme.withAlpha(Theme.shade(color, 0.7f), a * 0.38f), Shader.TileMode.CLAMP)
             c.drawRect(r, d.fill)
             d.fill.shader = null
+            Textures.drawGlow(c, (l + rt) / 2, (tp + b) / 2, wpx * 0.55f, color, 0.28f * a)
             // reflections
             reflect(c, l, tp, wpx, hpx, 0.12f, 0.22f, 0.3f * a)
             reflect(c, l, tp, wpx, hpx, 0.42f, 0.08f, 0.16f * a)
@@ -193,11 +196,15 @@ class GlassFx(private val d: Draw3D) {
                 }
                 else -> {}
             }
-            // edge
+            // glowing frame: soft halo + bright core line
             d.stroke.shader = null
-            d.stroke.strokeWidth = (if (o.glass == GlassType.NEON) 0.09f else 0.04f) * wpx / 2.2f + 1f
-            d.stroke.color = Theme.withAlpha(Theme.lerpColor(color, 0xFFFFFFFF.toInt(), 0.4f), a * (if (o.glass == GlassType.NEON) 1f else 0.8f))
+            d.stroke.strokeWidth = wpx * 0.09f + 3f
+            d.stroke.color = Theme.withAlpha(color, a * 0.3f)
             c.drawRect(r, d.stroke)
+            d.stroke.strokeWidth = (if (o.glass == GlassType.NEON) 0.09f else 0.05f) * wpx / 2.2f + 1.5f
+            d.stroke.color = Theme.withAlpha(Theme.lerpColor(color, 0xFFFFFFFF.toInt(), 0.55f), a)
+            c.drawRect(r, d.stroke)
+            if (o.glass == GlassType.BOSS || o.maxHp > 1f && o.hp < o.maxHp) hpBar(c, o, l, tp, wpx, hpx, color, a)
             if (o.glass == GlassType.NEON) Textures.drawGlow(c, (l + rt) / 2, (tp + b) / 2, wpx * 0.9f, color, (0.35f + pulse) * a)
             if (o.group >= 0) { // linked wall: chain links between panels
                 d.stroke.color = Theme.withAlpha(0xFFFFC531.toInt(), a * 0.9f); d.stroke.strokeWidth = 2f
@@ -213,6 +220,49 @@ class GlassFx(private val d: Draw3D) {
         } else {
             remnants(c, o, color, l, tp, wpx, hpx, a)
         }
+    }
+
+    /** Giant robot silhouette seen through boss glass, clipped to this panel (the wall spans all lanes). */
+    private fun bossBehind(c: Canvas, o: Obstacle, l: Float, tp: Float, rt: Float, b: Float, t: Float, a: Float) {
+        c.save()
+        c.clipRect(l, tp, rt, b)
+        val u = cam.scale(o.z + 1.5f)
+        val cx = cam.sx(0f, o.z + 1.5f); val by = cam.sy(0f, o.z + 1.5f)
+        d.fill.shader = null
+        d.fill.color = Theme.withAlpha(0xFF14081E.toInt(), a)
+        c.drawRect(l, tp, rt, b, d.fill)
+        Textures.drawGlow(c, cx, by - u * 1.6f, u * 3.2f, 0xFF8A2AFF.toInt(), 0.5f * a)
+        // torso, shoulders and arms
+        d.path.reset()
+        d.path.moveTo(cx - u * 1.9f, by); d.path.lineTo(cx - u * 2.2f, by - u * 2.1f); d.path.lineTo(cx - u * 1.0f, by - u * 2.5f)
+        d.path.lineTo(cx + u * 1.0f, by - u * 2.5f); d.path.lineTo(cx + u * 2.2f, by - u * 2.1f); d.path.lineTo(cx + u * 1.9f, by); d.path.close()
+        d.fill.shader = LinearGradient(0f, by - u * 2.5f, 0f, by, Theme.withAlpha(0xFF4A3A6A.toInt(), a), Theme.withAlpha(0xFF1A1028.toInt(), a), Shader.TileMode.CLAMP)
+        c.drawPath(d.path, d.fill)
+        d.fill.shader = null
+        // reactor core
+        val pulse = 0.7f + 0.3f * sin(t * 6f)
+        Textures.drawGlow(c, cx, by - u * 1.5f, u * 0.9f, 0xFFFF6A1A.toInt(), pulse * a)
+        d.fill.color = Theme.withAlpha(0xFFFFD080.toInt(), a); c.drawCircle(cx, by - u * 1.5f, u * 0.2f, d.fill)
+        // head + eyes
+        d.fill.color = Theme.withAlpha(0xFF3A2C56.toInt(), a)
+        c.drawRect(cx - u * 0.55f, by - u * 3.2f, cx + u * 0.55f, by - u * 2.45f, d.fill)
+        for (sx in floatArrayOf(-0.25f, 0.25f)) {
+            Textures.drawGlow(c, cx + sx * u, by - u * 2.85f, u * 0.35f, 0xFFFF2A3A.toInt(), pulse * a)
+            d.fill.color = Theme.withAlpha(0xFFFFB0B0.toInt(), a); c.drawCircle(cx + sx * u, by - u * 2.85f, u * 0.07f, d.fill)
+        }
+        c.restore()
+    }
+
+    private fun hpBar(c: Canvas, o: Obstacle, l: Float, tp: Float, w: Float, h: Float, color: Int, a: Float) {
+        val bw = w * 0.8f; val bh = (h * 0.035f).coerceIn(3f, 12f)
+        val x = l + (w - bw) / 2; val y = tp - bh * 2.2f
+        d.fill.shader = null
+        d.fill.color = Theme.withAlpha(0xCC000000.toInt(), a)
+        c.drawRect(x - 1f, y - 1f, x + bw + 1f, y + bh + 1f, d.fill)
+        d.fill.color = Theme.withAlpha(if (o.glass == GlassType.BOSS) 0xFFFF3A5A.toInt() else color, a)
+        c.drawRect(x, y, x + bw * (o.hp / o.maxHp).coerceIn(0f, 1f), y + bh, d.fill)
+        if (o.glass == GlassType.BOSS && o.lane == 1 && w > 40f)
+            Theme.drawPunch(c, "BOSS GLASS", l + w / 2, y - bh * 1.5f, (w * 0.16f).coerceIn(12f, 44f), 0xFFFFE0F0.toInt(), 0xFFB46BFF.toInt(), glow = 0xFFB46BFF.toInt(), alpha = a)
     }
 
     private fun reflect(c: Canvas, l: Float, t: Float, w: Float, h: Float, at: Float, width: Float, alpha: Float) {

@@ -17,12 +17,12 @@ import android.graphics.Typeface
  * Nunito (rounded sans) for HUD and body labels.
  */
 object Theme {
-    const val BG = 0xFF070B24.toInt()
+    const val BG = 0xFF0C0626.toInt()
     const val SURFACE = 0xFF111A3F.toInt()
     const val CARD = 0xFF18245A.toInt()
     const val CYAN = 0xFF29E6FF.toInt()
     const val BLUE = 0xFF3D7BFF.toInt()
-    const val BORDER = 0xFF2FA8FF.toInt()
+    const val BORDER = 0xFFA77BFF.toInt()
     const val ORANGE = 0xFFFF7A1A.toInt()
     const val RED = 0xFFFF3B3B.toInt()
     const val GOLD = 0xFFFFC531.toInt()
@@ -57,6 +57,7 @@ object Theme {
     val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val tmpRect = RectF()
+    private val tmpPath = Path()
 
     fun withAlpha(color: Int, a: Float): Int = Color.argb((Color.alpha(color) * a.coerceIn(0f, 1f)).toInt(), Color.red(color), Color.green(color), Color.blue(color))
 
@@ -175,7 +176,7 @@ object Theme {
     /** Dark navy panel with an electric-blue luminous border (secondary surface / cards). */
     fun panel(
         c: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float = 22f, border: Int = BORDER,
-        top: Int = 0xF0172457.toInt(), bottom: Int = 0xF00A1030.toInt(), alpha: Float = 1f, borderW: Float = 2.5f,
+        top: Int = 0xF02C1A6A.toInt(), bottom: Int = 0xF0130A3A.toInt(), alpha: Float = 1f, borderW: Float = 2.5f,
     ) {
         tmpRect.set(l, t + 5f, r, b + 7f)
         fill.shader = null
@@ -198,10 +199,10 @@ object Theme {
     }
 
     /** Translucent HUD card. */
-    fun hudCard(c: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float = 18f, alpha: Float = 1f, border: Int = 0x6629E6FF) {
+    fun hudCard(c: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float = 18f, alpha: Float = 1f, border: Int = 0x88A77BFF.toInt()) {
         tmpRect.set(l, t, r, b)
         fill.shader = null
-        fill.color = withAlpha(0xB30A0F2E.toInt(), alpha)
+        fill.color = withAlpha(0xC0140A3A.toInt(), alpha)
         c.drawRoundRect(tmpRect, radius, radius, fill)
         stroke.shader = null
         stroke.strokeWidth = 2f
@@ -280,6 +281,9 @@ object Theme {
         stroke.strokeWidth = r * 0.14f
         stroke.color = withAlpha(0xFFD98A00.toInt(), alpha)
         c.drawCircle(cx, cy, r * 0.66f, stroke)
+        starPath(tmpPath, cx, cy, r * 0.45f)
+        fill.color = withAlpha(0xFFFFF4B0.toInt(), alpha)
+        c.drawPath(tmpPath, fill)
         fill.color = withAlpha(0xAAFFFFFF.toInt(), alpha)
         c.drawCircle(cx - r * 0.3f, cy - r * 0.32f, r * 0.18f, fill)
     }

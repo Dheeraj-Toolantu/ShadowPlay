@@ -8,7 +8,7 @@ package com.glassbreaker.core
  *              g  road gap      v  parked car          V  oncoming car            o  overhead beam (slide)
  *              T  truck (lane change only)
  *              S/R/C/N/A/M  standard / reinforced / crystal / neon / armoured / mystery glass
- *              W  linked glass wall panel     m  moving glass panel (oscillates across lanes)
+ *              W  linked glass wall panel     B  boss glass (linked)    m  moving glass panel (oscillates across lanes)
  *              p  power-up
  * Coins: a lane marked 'c' gets a coin trail from that row to the next row (or ~1 s).
  */
@@ -16,7 +16,7 @@ class Row(val t: Float, val cells: String, val coins: String = "...")
 
 class Pattern(val name: String, val tier: Int, val intensity: Int, val rows: List<Row>) {
     val duration get() = rows.maxOf { it.t }
-    val hasGlass get() = rows.any { r -> r.cells.any { it in "SRCNAMWm" } }
+    val hasGlass get() = rows.any { r -> r.cells.any { it in "SRCNAMWmB" } }
 }
 
 object PatternLibrary {
@@ -92,7 +92,12 @@ object PatternLibrary {
         p("t5_triple", 5, 3, "0 ggg ...; 1.0 ooo ...; 2.0 kkk ..."),
         p("t5_chaos_glass", 5, 3, "0 SRS ...; 0.8 .m. ...; 1.6 NAN ..."),
         p("t5_oncoming_slalom", 5, 3, "0 V.T ...; 1.2 T.V ..."),
+
+        // ---- boss glass: a linked armoured wall across all lanes, forced every 1000 m (never picked randomly)
+        p("boss_wall", 99, 3, "0 BBB ...; 1.4 ... ccc"),
     )
+
+    val boss = all.first { it.name == "boss_wall" }
 
     val recovery = all.filter { it.intensity == 0 }
 

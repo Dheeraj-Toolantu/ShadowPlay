@@ -124,13 +124,18 @@ object RunnerArt {
         f.shader = null
         // waistband
         rr(-0.21f, 0.76f, 0.21f, 0.84f, 0.03f, jdark)
-        // backpack with glowing ball magazine
-        rr(-0.15f, 0.88f, 0.15f, 1.24f, 0.06f, 0xFF232A44.toInt(), 0xFF3A4466.toInt())
-        f.color = Theme.withAlpha(d.accent, 0.95f)
-        r.set(-0.1f, 0.98f, 0.1f, 1.02f); canvas.drawRoundRect(r, 0.02f, 0.02f, f)
-        r.set(-0.1f, 1.08f, 0.1f, 1.12f); canvas.drawRoundRect(r, 0.02f, 0.02f, f)
-        s.color = 0xFF151A2E.toInt(); s.strokeWidth = 0.035f
-        canvas.drawLine(-0.13f, 1.24f, -0.2f, 1.33f, s); canvas.drawLine(0.13f, 1.24f, 0.2f, 1.33f, s)
+        // side seams in the accent colour
+        s.color = d.accent; s.strokeWidth = 0.03f
+        canvas.drawLine(-0.205f, 0.86f, -0.245f, 1.26f, s); canvas.drawLine(0.205f, 0.86f, 0.245f, 1.26f, s)
+        // glowing triangle emblem on the back
+        p.reset(); p.moveTo(-0.12f, 1.2f); p.lineTo(0.12f, 1.2f); p.lineTo(0f, 0.97f); p.close()
+        f.color = Theme.withAlpha(d.accent, 0.35f)
+        canvas.drawPath(p, f)
+        s.color = d.accent; s.strokeWidth = 0.035f
+        canvas.drawPath(p, s)
+        p.reset(); p.moveTo(-0.05f, 1.165f); p.lineTo(0.05f, 1.165f); p.lineTo(0f, 1.07f); p.close()
+        f.color = Theme.lerpColor(d.accent, 0xFFFFFFFF.toInt(), 0.5f)
+        canvas.drawPath(p, f)
         // head
         f.color = d.skin
         canvas.drawCircle(0f, 1.47f, 0.075f, f) // neck
@@ -138,10 +143,11 @@ object RunnerArt {
         f.color = d.skin
         canvas.drawCircle(-0.19f, hy - 0.01f, 0.045f, f); canvas.drawCircle(0.19f, hy - 0.01f, 0.045f, f) // ears
         hairBack(d, hy)
-        // hood collar
-        p.reset(); p.moveTo(-0.2f, 1.33f); p.quadTo(0f, 1.48f, 0.2f, 1.33f); p.quadTo(0f, 1.38f, -0.2f, 1.33f); p.close()
-        f.color = jdark
+        // hood draped over the shoulders (accent colour)
+        p.reset(); p.moveTo(-0.24f, 1.31f); p.quadTo(-0.2f, 1.52f, 0f, 1.5f); p.quadTo(0.2f, 1.52f, 0.24f, 1.31f); p.quadTo(0f, 1.22f, -0.24f, 1.31f); p.close()
+        f.shader = LinearGradient(0f, 1.22f, 0f, 1.52f, Theme.shade(d.accent, 0.7f), d.accent, Shader.TileMode.CLAMP)
         canvas.drawPath(p, f)
+        f.shader = null
         if (alpha < 1f) c.restore()
         c.restore()
     }
@@ -212,6 +218,14 @@ object RunnerArt {
         s.color = d.accent; s.strokeWidth = 0.035f
         c.drawLine(-0.24f, 1.12f, -0.05f, 1.12f, s)
         rr(-0.22f, 0.76f, 0.22f, 0.84f, 0.03f, d.jacketDark)
+        // triangle emblem on the chest
+        p.reset(); p.moveTo(0.06f, 1.2f); p.lineTo(0.21f, 1.2f); p.lineTo(0.135f, 1.06f); p.close()
+        f.color = Theme.withAlpha(d.accent, 0.4f); c.drawPath(p, f)
+        s.color = d.accent; s.strokeWidth = 0.025f; c.drawPath(p, s)
+        // hood around the neck
+        p.reset(); p.moveTo(-0.25f, 1.3f); p.quadTo(-0.18f, 1.5f, 0f, 1.46f); p.quadTo(0.18f, 1.5f, 0.25f, 1.3f); p.quadTo(0f, 1.4f, -0.25f, 1.3f); p.close()
+        f.shader = LinearGradient(0f, 1.3f, 0f, 1.5f, Theme.shade(d.accent, 0.75f), d.accent, Shader.TileMode.CLAMP)
+        c.drawPath(p, f); f.shader = null
         // arms
         val cheer = pose == Pose.CHEER
         // left arm relaxed / cheering
@@ -249,6 +263,16 @@ object RunnerArt {
             s.color = Theme.shade(d.hair, 0.8f); s.strokeWidth = 0.018f
             c.drawLine(ex - 0.035f, hy + 0.06f + (if (side > 0) 0.008f else 0f), ex + 0.035f, hy + 0.07f, s)
         }
+        if (d.id == "blaze") { // signature sunglasses
+            for (side in intArrayOf(-1, 1)) {
+                r.set(side * 0.075f - 0.058f, hy - 0.045f, side * 0.075f + 0.058f, hy + 0.03f)
+                f.shader = LinearGradient(0f, hy + 0.03f, 0f, hy - 0.045f, 0xFF3A4A6A.toInt(), 0xFF0A0E1A.toInt(), Shader.TileMode.CLAMP)
+                c.drawRoundRect(r, 0.025f, 0.025f, f); f.shader = null
+                f.color = 0x88FFFFFF.toInt(); c.drawCircle(side * 0.075f - 0.02f, hy + 0.008f, 0.012f, f)
+            }
+            s.color = 0xFF0A0E1A.toInt(); s.strokeWidth = 0.02f
+            c.drawLine(-0.02f, hy, 0.02f, hy, s)
+        }
         // smile
         s.color = 0xFF7A2E22.toInt(); s.strokeWidth = 0.02f
         r.set(-0.05f, hy - 0.13f, 0.05f, hy - 0.05f)
@@ -267,10 +291,9 @@ object RunnerArt {
                 p.lineTo(-0.2f, hy + 0.2f); p.lineTo(-0.1f, hy + 0.3f); p.lineTo(0.05f, hy + 0.32f); p.lineTo(0.18f, hy + 0.24f); p.lineTo(0.22f, hy + 0.04f)
                 p.lineTo(0.14f, hy + 0.12f); p.lineTo(0.08f, hy + 0.06f); p.lineTo(0.02f, hy + 0.13f); p.lineTo(-0.06f, hy + 0.07f); p.lineTo(-0.12f, hy + 0.14f); p.close()
                 canvas.drawPath(p, f)
-                // goggles
-                rr(-0.2f, hy + 0.13f, 0.2f, hy + 0.17f, 0.02f, 0xFF3A2A20.toInt())
-                f.color = 0xFF8AE8FF.toInt(); canvas.drawCircle(-0.08f, hy + 0.17f, 0.045f, f); canvas.drawCircle(0.08f, hy + 0.17f, 0.045f, f)
-                s.color = 0xFFC08A40.toInt(); s.strokeWidth = 0.015f; canvas.drawCircle(-0.08f, hy + 0.17f, 0.045f, s); canvas.drawCircle(0.08f, hy + 0.17f, 0.045f, s)
+                // swept fringe
+                p.reset(); p.moveTo(-0.2f, hy + 0.16f); p.quadTo(0f, hy + 0.3f, 0.21f, hy + 0.1f); p.quadTo(0.05f, hy + 0.16f, -0.2f, hy + 0.16f); p.close()
+                f.color = Theme.lerpColor(d.hair, 0xFFFFFFFF.toInt(), 0.12f); canvas.drawPath(p, f)
             }
             1 -> {
                 p.reset(); p.moveTo(-0.23f, hy - 0.05f); p.quadTo(-0.25f, hy + 0.3f, 0f, hy + 0.24f); p.quadTo(0.25f, hy + 0.3f, 0.23f, hy - 0.05f)

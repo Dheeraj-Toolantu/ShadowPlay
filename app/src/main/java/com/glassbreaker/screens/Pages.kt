@@ -108,20 +108,44 @@ class HowToScreen : PageScreen("HOW TO PLAY") {
 
     override fun drawPage(c: Canvas) {
         val cards = listOf(
-            Triple("TAP GLASS", "Throw a metal ball. Keep tapping to break reinforced panels.", 0),
-            Triple("SWIPE UP", "Jump over low walls, cars, gaps and damaged road.", 1),
-            Triple("SWIPE DOWN", "Slide under overhead beams and barriers.", 2),
-            Triple("SWIPE LEFT / RIGHT", "Change lanes to dodge trucks and blocked lanes.", 3),
+            Triple("Swipe Up", "to JUMP", 1),
+            Triple("Swipe Down", "to SLIDE", 2),
+            Triple("Swipe Left / Right", "to CHANGE LANE", 3),
+            Triple("Tap on Glass", "to SHOOT & BREAK", 0),
         )
         val avail = Game.bottom - 180f - contentTop
-        val ch = min(230f, (avail - 30f) / 4f)
+        val featH = 150f
+        val ch = min(170f, (avail - 2 * featH - 70f) / 4f - 18f)
         for ((i, cd) in cards.withIndex()) {
-            val y = contentTop + i * (ch + 10f)
-            Theme.panel(c, 36f, y, Game.W - 36f, y + ch, 26f, border = if (i == 0) Theme.ORANGE else Theme.BORDER)
-            val ix = 36f + ch * 0.62f; val iy = y + ch / 2
-            illustration(c, cd.third, ix, iy, ch * 0.42f)
-            Theme.drawText(c, cd.first, 36f + ch * 1.25f, y + ch * 0.38f, 38f, Theme.TEXT, Theme.Font.TITLE, Paint.Align.LEFT, skew = -0.12f)
-            Theme.drawWrapped(c, cd.second, 36f + ch * 1.25f + (Game.W - 72f - ch * 1.25f) / 2 - 10f, y + ch * 0.62f, 23f, Game.W - 120f - ch * 1.25f, Theme.TEXT_DIM, Theme.Font.BODY, align = Paint.Align.CENTER)
+            val y = contentTop + i * (ch + 18f)
+            Theme.panel(c, 36f, y, Game.W - 36f, y + ch, 22f, border = if (i == 3) Theme.ORANGE else Theme.BORDER)
+            // square thumbnail
+            val ts = ch - 20f
+            Theme.gradientRect(c, 46f, y + 10f, 46f + ts, y + 10f + ts, 16f, 0xFF2A1660.toInt(), 0xFF0A0828.toInt())
+            illustration(c, cd.third, 46f + ts / 2, y + 10f + ts / 2, ts * 0.44f)
+            val tx = 46f + ts + 28f
+            Theme.drawText(c, cd.first, tx, y + ch * 0.44f, 36f, Theme.TEXT, Theme.Font.TITLE, Paint.Align.LEFT)
+            val kw = cd.second.removePrefix("to ")
+            val pre = "to "
+            Theme.drawText(c, pre, tx, y + ch * 0.78f, 32f, Theme.TEXT_DIM, Theme.Font.HEAD, Paint.Align.LEFT)
+            Theme.drawText(c, kw, tx + Theme.textWidth(pre, 32f, Theme.Font.HEAD), y + ch * 0.78f, 36f, Theme.GOLD, Theme.Font.TITLE, Paint.Align.LEFT, outline = 0x66000000, outlineW = 3f)
+        }
+        // feature cards
+        val fy = contentTop + 4 * (ch + 18f) + 20f
+        Theme.drawText(c, "WHAT YOU'LL MEET", Game.W / 2, fy + 8f, 26f, Theme.TEXT_DIM, Theme.Font.HEAD)
+        val feats = listOf(
+            "Glass Break" to Icon.GLASS, "Slow-Mo Combo" to Icon.HOURGLASS, "Jump Vehicles" to Icon.UP, "Slide Barriers" to Icon.DOWN,
+            "Damaged Road" to Icon.ROAD, "Collect Coins" to Icon.COIN, "Power-Ups" to Icon.BOLT, "Boss Glass" to Icon.CROWN,
+        )
+        val cols = intArrayOf(Theme.CYAN, Theme.ORANGE, Theme.SUCCESS, 0xFFFF4A5A.toInt(), 0xFFFF7A1A.toInt(), Theme.GOLD, 0xFFB46BFF.toInt(), 0xFFFF4AE0.toInt())
+        val fw = (Game.W - 72f - 3 * 10f) / 4
+        for ((i, f) in feats.withIndex()) {
+            val x = 36f + (i % 4) * (fw + 10f)
+            val y = fy + 26f + (i / 4) * (featH + 10f)
+            Theme.panel(c, x, y, x + fw, y + featH, 18f, border = Theme.withAlpha(cols[i], 0.8f))
+            Textures.drawGlow(c, x + fw / 2, y + featH * 0.4f, fw * 0.4f, cols[i], 0.3f)
+            Icons.draw(c, f.second, x + fw / 2, y + featH * 0.4f, 58f, cols[i])
+            Theme.drawText(c, f.first, x + fw / 2, y + featH - 20f, 17f, Theme.TEXT, Theme.Font.BODY_BOLD)
         }
     }
 

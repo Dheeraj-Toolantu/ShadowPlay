@@ -19,6 +19,7 @@ import com.glassbreaker.ui.ButtonStyle
 import com.glassbreaker.ui.Icon
 import com.glassbreaker.ui.Icons
 import com.glassbreaker.ui.Theme
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -101,24 +102,27 @@ class SplashScreen : Screen() {
 
 class HomeScreen : Screen() {
     private val play = Button("PLAY", Icon.PLAY, ButtonStyle.PRIMARY) { startRun() }
-    private val worldB = Button(style = ButtonStyle.SECONDARY) { Game.go(WorldScreen()) }
     private val settings = Button(icon = Icon.SETTINGS, style = ButtonStyle.ROUND) { Game.go(SettingsScreen()) }
-    private val tiles = listOf(
-        Button("MISSIONS", Icon.TROPHY, ButtonStyle.TILE) { Game.go(MissionsScreen()) },
-        Button("UPGRADES", Icon.BOLT, ButtonStyle.TILE) { Game.go(UpgradesScreen()) },
-        Button("RUNNERS", Icon.USER, ButtonStyle.TILE) { Game.go(CharactersScreen()) },
-        Button("BALLS", Icon.BALL, ButtonStyle.TILE) { Game.go(BallsScreen()) },
-        Button("SHOP", Icon.SHOP, ButtonStyle.TILE) { Game.go(ShopScreen()) },
-        Button("HOW TO", Icon.BOOK, ButtonStyle.TILE) { Game.go(HowToScreen()) },
+    private val menu = listOf(
+        Button("MISSIONS", Icon.TARGET, ButtonStyle.MENU) { Game.go(MissionsScreen()) },
+        Button("UPGRADE", Icon.UP, ButtonStyle.MENU) { Game.go(UpgradesScreen()) },
+        Button("CHARACTERS", Icon.USER, ButtonStyle.MENU) { Game.go(CharactersScreen()) },
+        Button("SHOP", Icon.SHOP, ButtonStyle.MENU) { Game.go(ShopScreen()) },
+    )
+    private val small = listOf(
+        Button("WORLDS", Icon.GLOBE, ButtonStyle.ROUND) { Game.go(WorldScreen()) },
+        Button("BALLS", Icon.BALL, ButtonStyle.ROUND) { Game.go(BallsScreen()) },
+        Button("HOW TO", Icon.BOOK, ButtonStyle.ROUND) { Game.go(HowToScreen()) },
     )
 
     init {
-        widgets.addAll(listOf(play, worldB, settings))
-        widgets.addAll(tiles)
+        widgets.addAll(listOf(play, settings))
+        widgets.addAll(menu)
+        widgets.addAll(small)
         play.pulse = true
-        play.textSize = 60f
-        val accents = intArrayOf(Theme.GOLD, Theme.ORANGE, Theme.CYAN, 0xFFB8C8FF.toInt(), Theme.SUCCESS, Theme.PINK)
-        tiles.forEachIndexed { i, b -> b.accent = accents[i]; b.textSize = 22f }
+        play.textSize = 64f
+        val accents = intArrayOf(0xFFFF4A5A.toInt(), Theme.SUCCESS, Theme.CYAN, Theme.ORANGE)
+        menu.forEachIndexed { i, b -> b.accent = accents[i]; b.textSize = 34f }
     }
 
     private fun startRun() = Game.go(RunScreen())
@@ -128,22 +132,17 @@ class HomeScreen : Screen() {
     override fun layout() {
         val b = Game.bottom
         settings.set(Game.W - 106f, Game.top + 24f, 84f, 84f)
-        play.set(110f, b - 520f, Game.W - 220f, 124f)
-        worldB.set(150f, b - 376f, Game.W - 300f, 70f)
-        val tw = (Game.W - 80f) / 3
-        tiles.forEachIndexed { i, t ->
-            val col = i % 3; val row = i / 3
-            t.set(30f + col * (tw + 10f), b - 282f + row * 132f, tw, 120f)
-        }
+        val rowH = 84f; val gap = 14f
+        val listTop = b - 150f - menu.size * (rowH + gap)
+        menu.forEachIndexed { i, m -> m.set(90f, listTop + i * (rowH + gap), Game.W - 180f, rowH) }
+        play.set(130f, listTop - 158f, Game.W - 260f, 128f)
+        val sw = 74f
+        small.forEachIndexed { i, s -> s.set(Game.W / 2 - 1.5f * 150f + 75f - sw / 2 + i * 150f, b - 128f, sw, sw) }
         val p = Game.profile
         val n = p.claimableCount(today())
-        tiles[0].badge = if (n > 0) n.toString() else null
-        tiles[2].badge = null
-        val w = Catalog.world(p.world)
-        worldB.label = w.name.uppercase()
-        worldB.icon = Icon.GLOBE
-        worldB.textSize = 28f
-        if (!p.tutorialDone) play.sub = "TUTORIAL FIRST"
+        menu[0].badge = if (n > 0) n.toString() else null
+        menu[3].badge = "!"
+        play.sub = if (!p.tutorialDone) "TUTORIAL FIRST" else Catalog.world(p.world).name.uppercase()
     }
 
     override fun draw(c: Canvas) {
@@ -169,8 +168,9 @@ class HomeScreen : Screen() {
         // hero on a glowing platform
         val hero = Catalog.character(p.character)
         val ball = Catalog.ball(p.ball)
-        val feet = play.y - 34f
-        val u = min(185f, (feet - chipY - 90f) / 1.95f)
+        val feet = play.y - 26f
+        val u = min(185f, (feet - chipY - 80f) / 1.95f)
+        drawShardBurst(c, Game.W / 2, feet - u * 1.1f, u * 1.6f)
         Textures.drawGlow(c, Game.W / 2, feet, 220f, Theme.CYAN, 0.45f)
         Theme.stroke.shader = null
         Theme.stroke.strokeWidth = 3f
@@ -181,6 +181,31 @@ class HomeScreen : Screen() {
         Theme.drawText(c, hero.name.uppercase(), Game.W / 2 + 175f, feet - u * 1.5f, 30f, Theme.withAlpha(Theme.TEXT, 0.9f), Theme.Font.TITLE, skew = -0.15f)
         drawWidgets(c)
         drawOverlays(c)
+    }
+
+    /** Radiating blue glass shards behind the hero, like the key art. */
+    private fun drawShardBurst(c: Canvas, cx: Float, cy: Float, r: Float) {
+        Textures.drawGlow(c, cx, cy, r * 1.1f, Theme.CYAN, 0.35f)
+        val path = android.graphics.Path()
+        for (i in 0 until 14) {
+            val ang = i * (Math.PI * 2 / 14).toFloat() + 0.2f + sin(t * 0.6f + i) * 0.04f
+            val d0 = r * (0.55f + (i * 37 % 10) * 0.03f)
+            val d1 = d0 + r * (0.25f + (i * 53 % 7) * 0.05f)
+            val w = 0.07f + (i % 3) * 0.03f
+            path.reset()
+            path.moveTo(cx + cos(ang) * d0, cy + sin(ang) * d0)
+            path.lineTo(cx + cos(ang + w) * (d0 + d1) / 2, cy + sin(ang + w) * (d0 + d1) / 2)
+            path.lineTo(cx + cos(ang) * d1, cy + sin(ang) * d1)
+            path.lineTo(cx + cos(ang - w) * (d0 + d1) / 2, cy + sin(ang - w) * (d0 + d1) / 2)
+            path.close()
+            Theme.fill.shader = null
+            Theme.fill.color = Theme.withAlpha(0xFF7FE8FF.toInt(), 0.35f)
+            c.drawPath(path, Theme.fill)
+            Theme.stroke.shader = null
+            Theme.stroke.strokeWidth = 2f
+            Theme.stroke.color = Theme.withAlpha(0xFFCFF8FF.toInt(), 0.8f)
+            c.drawPath(path, Theme.stroke)
+        }
     }
 
     override fun back() { (Game.view.context as? android.app.Activity)?.moveTaskToBack(true) }

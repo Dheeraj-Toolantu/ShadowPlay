@@ -57,7 +57,7 @@ class CoreTest {
         val sim = RunSim(RunConfig(seed = 1))
         val failures = ArrayList<String>()
         for (p in PatternLibrary.all) {
-            var mul = Difficulty.speedMul(Difficulty.tierStarts[p.tier])
+            var mul = Difficulty.speedMul(Difficulty.tierStarts[if (p.tier < Difficulty.tierStarts.size) p.tier else 0])
             while (mul <= Tuning.MAX_SPEED_MUL + 1e-4f) {
                 val v = Tuning.BASE_SPEED * mul
                 val hz = sim.hazardsForPattern(p, v, lead = 1.6f)

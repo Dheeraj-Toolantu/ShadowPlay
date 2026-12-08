@@ -147,6 +147,7 @@ class RunSim(val cfg: RunConfig) {
 
     // spawning
     private var nextPatternZ = 30f
+    private var nextBossZ = 1000f
     private var patternSeq = 0
     private var groupSeq = 0
     private var idSeq = 0
@@ -672,6 +673,7 @@ class RunSim(val cfg: RunConfig) {
             val v = Tuning.BASE_SPEED * Difficulty.speedMul(clock + (nextPatternZ - s) / max(1f, speed))
             val gap = Difficulty.spawnGap(clock)
             var pat = director.next(tier)
+            if (nextPatternZ >= nextBossZ) { pat = PatternLibrary.boss; nextBossZ += 1000f }
             var start = nextPatternZ
             // fairness gate: verify the new pattern together with the previous one; push it back or fall back if needed
             var ok = false
@@ -727,7 +729,7 @@ class RunSim(val cfg: RunConfig) {
                 val kind = when (ch) {
                     'b' -> ObstacleKind.BARRIER; 'k' -> ObstacleKind.BARRICADE; 'd' -> ObstacleKind.DAMAGED; 'g' -> ObstacleKind.GAP
                     'v' -> ObstacleKind.VEHICLE; 'V' -> ObstacleKind.ONCOMING; 'o' -> ObstacleKind.OVERHEAD; 'T' -> ObstacleKind.BLOCKER
-                    'S', 'R', 'C', 'N', 'A', 'M', 'W', 'm' -> ObstacleKind.GLASS
+                    'S', 'R', 'C', 'N', 'A', 'M', 'W', 'm', 'B' -> ObstacleKind.GLASS
                     else -> null
                 }
                 if (ch == 'p') {
@@ -754,10 +756,10 @@ class RunSim(val cfg: RunConfig) {
                         'R' -> GlassType.REINFORCED; 'C' -> GlassType.CRYSTAL; 'N' -> GlassType.NEON; 'A' -> GlassType.ARMOURED; 'M' -> GlassType.MYSTERY
                         else -> if (rng.nextFloat() < reinforced) GlassType.REINFORCED else GlassType.STANDARD
                     }
-                    if (ch == 'W') {
+                    if (ch == 'W' || ch == 'B') {
                         if (wallGroup < 0) wallGroup = ++groupSeq
                         o.group = wallGroup
-                        o.glass = GlassType.STANDARD
+                        o.glass = if (ch == 'B') GlassType.BOSS else GlassType.STANDARD
                     }
                     if (ch == 'm') { o.moving = true; o.movePhase = rng.nextFloat() * 4.6f; o.x = movingLaneX(o) }
                     o.hp = o.glass!!.hp

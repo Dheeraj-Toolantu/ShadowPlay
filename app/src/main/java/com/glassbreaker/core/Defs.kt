@@ -91,6 +91,7 @@ enum class GlassType(val hp: Float, val score: Int, val label: String, val coins
     NEON(1f, 35, "Neon"),
     ARMOURED(5f, 120, "Armoured"),
     MYSTERY(1f, 30, "Mystery"),
+    BOSS(8f, 400, "Boss", coins = 40),
 }
 
 enum class PowerUp(val label: String, val baseDuration: Float) {
@@ -135,8 +136,8 @@ class WorldDef(
 
 object Catalog {
     val characters = listOf(
-        CharacterDef("blaze", "Blaze", "Street runner with a rocket arm. Never stops moving.", 0,
-            0xFFFF6A1A.toInt(), 0xFFB33A00.toInt(), 0xFF1E2A4A.toInt(), 0xFF2A1A12.toInt(), 0xFFE9B08C.toInt(), 0xFF29E6FF.toInt(), 0xFFF2F4FF.toInt(), 0),
+        CharacterDef("blaze", "Blaze", "Street runner in a red hood. Never stops moving.", 0,
+            0xFF2A2A36.toInt(), 0xFF101018.toInt(), 0xFF16161E.toInt(), 0xFF3A2216.toInt(), 0xFFE9B08C.toInt(), 0xFFFF2A3A.toInt(), 0xFFFF2A3A.toInt(), 0),
         CharacterDef("nova", "Nova", "Cool-headed glass hunter from the neon district.", 1500,
             0xFF29C8FF.toInt(), 0xFF0E6FA8.toInt(), 0xFF262640.toInt(), 0xFFF4F0FF.toInt(), 0xFFF2C6A6.toInt(), 0xFFFF3DD8.toInt(), 0xFF101426.toInt(), 1),
         CharacterDef("rex", "Rex", "Construction-yard parkour champion.", 3000,
@@ -155,9 +156,9 @@ object Catalog {
         BallDef("prism", "Prism", "Refracts light into a rainbow trail.", 6000, 0xFFFFFFFF.toInt(), 0xFF5AD0C8.toInt(), 0xFF2BE38A.toInt(), 0xFF2BE38A.toInt()),
     )
     val worlds = listOf(
-        WorldDef("neon", "Neon City", "Night city, electric-blue glass, wet roads and signs.", 0, Scenery.CITY,
-            0xFF050824.toInt(), 0xFF1A1450.toInt(), 0xFF4A1F78.toInt(), 0xFF2A1C5E.toInt(), 0xFF1A1F3A.toInt(), 0xFF2A2456.toInt(),
-            0xFF29E6FF.toInt(), 0xFF29E6FF.toInt(), 0xFFFF3DD8.toInt(), 0xFF6FF3FF.toInt()),
+        WorldDef("neon", "Neon City", "Sunset city streets, electric-blue glass and golden lanes.", 0, Scenery.CITY,
+            0xFF1C0B4A.toInt(), 0xFF7A2A8E.toInt(), 0xFFFF8A4A.toInt(), 0xFF8A4A86.toInt(), 0xFF34303F.toInt(), 0xFF6A4E72.toInt(),
+            0xFFFFB52A.toInt(), 0xFFFFA62A.toInt(), 0xFF29E6FF.toInt(), 0xFF7FE8FF.toInt()),
         WorldDef("temple", "Ancient Temple", "Stone bridges, lanterns and carved walls.", 1000, Scenery.TEMPLE,
             0xFF140A1E.toInt(), 0xFF5A2A30.toInt(), 0xFFD9783A.toInt(), 0xFF8A4A3A.toInt(), 0xFF4A3A30.toInt(), 0xFF7A5A48.toInt(),
             0xFFFFC56A.toInt(), 0xFFFFB347.toInt(), 0xFF2BE38A.toInt(), 0xFF7DFFD8.toInt()),
