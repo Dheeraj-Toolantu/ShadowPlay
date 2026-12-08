@@ -1,0 +1,871 @@
+package com.glassbreaker.render
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import com.glassbreaker.core.BallDef
+import com.glassbreaker.core.CharacterDef
+import com.glassbreaker.core.Difficulty
+import com.glassbreaker.core.GlassType
+import com.glassbreaker.core.Obstacle
+import com.glassbreaker.core.ObstacleKind
+import com.glassbreaker.core.PowerUp
+import com.glassbreaker.core.RunSim
+import com.glassbreaker.core.RunnerState
+import com.glassbreaker.core.Scenery
+import com.glassbreaker.core.Tuning
+import com.glassbreaker.core.WorldDef
+import com.glassbreaker.engine.Game
+import com.glassbreaker.ui.Icon
+import com.glassbreaker.ui.Icons
+import com.glassbreaker.ui.Theme
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * Pseudo-3D renderer for a run: camera director, parallax backdrop, road, per-world scenery,
+ * obstacles, glass, coins, pickups, balls and the runner, painted far-to-near.
+ */
+class WorldRenderer {
+    val cam = Camera3D()
+    val d = Draw3D(cam)
+    val glass = GlassFx(d)
+    var world: WorldDef = com.glassbreaker.core.Catalog.worlds[0]
+    var character: CharacterDef = com.glassbreaker.core.Catalog.characters[0]
+    var ball: BallDef = com.glassbreaker.core.Catalog.balls[0]
+
+    // camera director state
+    private var camX = 0f
+    private var camYOff = 0f
+    private var fovK = 1f
+    private var push = 0f
+    var shake = 0f
+    private var shakeT = 0f
+    var tilt = 0f
+    var reducedCamera = false
+    var reducedFx = false
+    /** Lateral offset added to the camera (e.g. menu attract mode). */
+    var horizonFrac = 0.3f
+
+    private val mtx = Matrix()
+    private val src = FloatArray(8)
+    private val dst = FloatArray(8)
+    private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+
+    private val RW = 3.75f // road half width
+    private val farZ get() = Tuning.VIEW_DIST
+
+    // ------------------------------------------------------------------ camera
+    fun updateCamera(sim: RunSim, dt: Float) {
+        val k = min(1f, dt * 7f)
+        camX += (sim.x * 0.7f - camX) * k
+        val wantY = when (sim.state) {
+            RunnerState.JUMP -> sim.y * 0.38f
+            RunnerState.SLIDE -> -0.35f
+            else -> 0f
+        }
+        camYOff += (wantY - camYOff) * min(1f, dt * 6f)
+        val mul = sim.speed / Tuning.BASE_SPEED
+        val wantFov = if (reducedCamera) 1f else 1f / (1f + (mul - 1f) * 0.22f)
+        fovK += (wantFov - fovK) * min(1f, dt * 2f)
+        val slow = if (sim.comboSlowT > 0f || sim.timeScale < 0.8f) 1f else 0f
+        push += ((if (reducedCamera) slow * 0.3f else slow) - push) * min(1f, dt * 5f)
+        if (shake > 0f) shake = max(0f, shake - dt * 2.5f)
+        shakeT += dt
+        val lean = ((Tuning.laneX(sim.lane) - sim.x) / Tuning.LANE_W).coerceIn(-1f, 1f)
+        tilt += ((if (reducedCamera) 0f else -lean * 1.6f) - tilt) * min(1f, dt * 8f)
+        place(sim.s, sim.speed)
+    }
+
+    /** Places the camera behind distance [s]; used directly by menu backdrops. */
+    fun place(s: Float, speed: Float = Tuning.BASE_SPEED) {
+        cam.x = camX
+        cam.y = 5.6f + camYOff
+        cam.z = s - 5.0f + push * 1.0f
+        cam.f = 660f * fovK * (1f + push * 0.06f)
+        cam.cx = Game.W / 2
+        cam.horizon = Game.H * horizonFrac - camYOff * 30f
+        val sh = if (reducedCamera) shake * 0.25f else shake
+        if (sh > 0f) {
+            cam.cx += sin(shakeT * 61f) * 14f * sh
+            cam.horizon += sin(shakeT * 47f + 1f) * 10f * sh
+        }
+    }
+
+    // ------------------------------------------------------------------ frame
+    private class Item(var z: Float = 0f, var kind: Int = 0, var ref: Any? = null, var i: Int = 0)
+    private val pool = ArrayList<Item>()
+    private val items = ArrayList<Item>()
+    private var used = 0
+    private fun item(z: Float, kind: Int, ref: Any?, i: Int = 0) {
+        if (used >= pool.size) pool.add(Item())
+        val it = pool[used++]
+        it.z = z; it.kind = kind; it.ref = ref; it.i = i
+        items.add(it)
+    }
+    private val byZ = Comparator<Item> { a, b -> b.z.compareTo(a.z) }
+
+    private companion object {
+        const val K_OBST = 0; const val K_COIN = 1; const val K_PICK = 2; const val K_BALL = 3; const val K_RUNNER = 4
+        const val K_SCEN_L = 5; const val K_SCEN_R = 6; const val K_ARCH = 7; const val K_LAMP = 8; const val K_SHARDS = 9
+    }
+
+    /**
+     * Draws the world. [targetable] marks glass in tap range; [t] is wall time for animation.
+     */
+    fun draw(c: Canvas, sim: RunSim?, s: Float, t: Float, targetable: (Obstacle) -> Boolean = { false }, runnerVisible: Boolean = true) {
+        c.save()
+        if (tilt != 0f) c.rotate(tilt, Game.W / 2, Game.H * 0.7f)
+        backdrop(c, s)
+        road(c, s, t)
+        if (sim != null) for (o in sim.obstacles) if (o.kind.ground) groundHazard(c, o, t)
+
+        items.clear(); used = 0
+        sceneryItems(s)
+        if (sim != null) {
+            for (o in sim.obstacles) if (!o.kind.ground && o.z + o.kind.len > cam.z + cam.near && o.z - s < farZ) item(o.z, K_OBST, o)
+            for (cn in sim.coins) if (!cn.taken && cn.z > cam.z + 1f && cn.z - s < farZ) item(cn.z, K_COIN, cn)
+            for (p in sim.pickups) if (!p.taken && p.z > cam.z + 1f && p.z - s < farZ) item(p.z, K_PICK, p)
+            for (b in sim.balls) if (b.alive) item(b.z, K_BALL, b)
+            if (runnerVisible) item(sim.s, K_RUNNER, sim)
+        }
+        item(s + 0.5f, K_SHARDS, null, 0) // marker: shards behind runner drawn before this
+        items.sortWith(byZ)
+        var shardsFarDone = false
+        for (it in items) {
+            if (!shardsFarDone && it.z <= s + 0.5f) { glass.drawShards(c, s + 0.5f, true); shardsFarDone = true }
+            when (it.kind) {
+                K_OBST -> obstacle(c, it.ref as Obstacle, sim!!, t, targetable)
+                K_COIN -> coin(c, it.ref as com.glassbreaker.core.Coin, t)
+                K_PICK -> pickup(c, it.ref as com.glassbreaker.core.Pickup, t)
+                K_BALL -> ballDraw(c, it.ref as com.glassbreaker.core.Ball)
+                K_RUNNER -> runner(c, it.ref as RunSim, t)
+                K_SCEN_L, K_SCEN_R -> scenery(c, it.i, if (it.kind == K_SCEN_L) -1 else 1, t)
+                K_ARCH -> arch(c, it.i, t)
+                K_LAMP -> lamp(c, it.i, t)
+            }
+        }
+        if (!shardsFarDone) glass.drawShards(c, s + 0.5f, true)
+        glass.drawShards(c, s + 0.5f, false)
+        weather(c, t)
+        c.restore()
+    }
+
+    private fun fog(z: Float): Float {
+        val dz = z - cam.z
+        return (1f - ((dz - farZ * 0.62f) / (farZ * 0.38f)).coerceIn(0f, 1f)).let { it * it }
+    }
+
+    // ------------------------------------------------------------------ backdrop & road
+    private fun backdrop(c: Canvas, s: Float) {
+        val bmp = Textures.backdrop(world, Game.W, cam.horizon.coerceAtLeast(200f), 1f)
+        val par = (-camX * 9f).coerceIn(-80f, 80f)
+        rect.set(-80f + par, 0f, Game.W + 80f + par, bmp.height.toFloat())
+        c.drawBitmap(bmp, null, rect, Textures.bmpPaint)
+        if (rect.bottom < Game.H) {
+            Theme.fill.shader = null
+            Theme.fill.color = world.fog
+            c.drawRect(0f, rect.bottom - 2f, Game.W, Game.H, Theme.fill)
+        }
+        @Suppress("UNUSED_EXPRESSION") s
+    }
+
+    private fun road(c: Canvas, s: Float, t: Float) {
+        val zn = cam.z + cam.near + 0.05f
+        val zf = cam.z + farZ
+        val yN = cam.sy(0f, zn); val yF = cam.sy(0f, zf)
+        val side = when (world.scenery) {
+            Scenery.CITY -> 0xFF232846.toInt(); Scenery.TEMPLE -> 0xFF5A4636.toInt(); Scenery.FROZEN -> 0xFFE6F2FF.toInt()
+            Scenery.SPACE -> 0xFF2E354C.toInt(); Scenery.BRIDGE -> 0xFF22163A.toInt()
+        }
+        // ground beyond road (sidewalks / snow / deck)
+        d.quad(-RW - 9f, 0f, zn, RW + 9f, 0f, zn, RW + 9f, 0f, zf, -RW - 9f, 0f, zf)
+        d.fill.shader = LinearGradient(0f, yF, 0f, yN, Theme.lerpColor(side, world.fog, 0.6f), side, Shader.TileMode.CLAMP)
+        c.drawPath(d.path, d.fill)
+        // road
+        d.quad(-RW, 0f, zn, RW, 0f, zn, RW, 0f, zf, -RW, 0f, zf)
+        d.fill.shader = LinearGradient(0f, yF, 0f, yN, intArrayOf(world.roadFar, Theme.lerpColor(world.roadFar, world.road, 0.6f), world.road), floatArrayOf(0f, 0.25f, 1f), Shader.TileMode.CLAMP)
+        c.drawPath(d.path, d.fill)
+        d.fill.shader = null
+        // wet sheen / centre glow
+        if (world.scenery == Scenery.CITY || world.scenery == Scenery.BRIDGE) {
+            d.quad(-1.6f, 0f, zn, 1.6f, 0f, zn, 0.4f, 0f, zf, -0.4f, 0f, zf)
+            d.fill.shader = LinearGradient(0f, yF, 0f, yN, Theme.withAlpha(world.neonB, 0.22f), Theme.withAlpha(world.neonA, 0.02f), Shader.TileMode.CLAMP)
+            c.drawPath(d.path, d.fill)
+            d.fill.shader = null
+        }
+        // transverse seams (sell the speed)
+        val seam = 7f
+        var z = floor(zn / seam) * seam
+        while (z < zf) {
+            if (z > zn) {
+                val a = fog(z) * 0.28f
+                if (a > 0.01f) d.fillQuad(c, Theme.withAlpha(0xFF000000.toInt(), a), -RW, 0f, z, RW, 0f, z, RW, 0f, z + 0.18f, -RW, 0f, z + 0.18f)
+            }
+            z += seam
+        }
+        // dashed lane lines
+        val dash = 6f
+        z = floor(zn / dash) * dash
+        while (z < zf) {
+            val z0 = max(z, zn); val z1 = z + 2.6f
+            if (z1 > zn) {
+                val a = fog(z0)
+                for (lx in floatArrayOf(-Tuning.LANE_W / 2, Tuning.LANE_W / 2))
+                    d.fillQuad(c, Theme.withAlpha(world.line, 0.75f * a), lx - 0.06f, 0f, z0, lx + 0.06f, 0f, z0, lx + 0.06f, 0f, z1, lx - 0.06f, 0f, z1)
+            }
+            z += dash
+        }
+        // neon edges
+        for (sx in intArrayOf(-1, 1)) {
+            val ex = sx * (RW - 0.08f)
+            d.quad(ex - 0.28f, 0f, zn, ex + 0.28f, 0f, zn, ex + 0.28f, 0f, zf, ex - 0.28f, 0f, zf)
+            d.fill.shader = LinearGradient(0f, yF, 0f, yN, Theme.withAlpha(world.neonA, 0.05f), Theme.withAlpha(world.neonA, 0.35f), Shader.TileMode.CLAMP)
+            c.drawPath(d.path, d.fill)
+            d.quad(ex - 0.07f, 0f, zn, ex + 0.07f, 0f, zn, ex + 0.07f, 0f, zf, ex - 0.07f, 0f, zf)
+            d.fill.shader = LinearGradient(0f, yF, 0f, yN, Theme.withAlpha(world.neonA, 0.3f), Theme.lerpColor(world.neonA, 0xFFFFFFFF.toInt(), 0.5f), Shader.TileMode.CLAMP)
+            c.drawPath(d.path, d.fill)
+            d.fill.shader = null
+            // curb
+            d.quad(sx * RW, 0f, zn, sx * RW, 0.22f, zn, sx * RW, 0.22f, zf, sx * RW, 0f, zf)
+            d.fill.color = Theme.withAlpha(Theme.shade(side, 0.6f), 0.9f)
+            c.drawPath(d.path, d.fill)
+        }
+        // horizon haze
+        val hz = cam.horizon
+        d.fill.shader = LinearGradient(0f, hz - 70f, 0f, hz + 40f, intArrayOf(0x00000000, Theme.withAlpha(world.fog, 0.85f), 0x00000000), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+        c.drawRect(0f, hz - 70f, Game.W, hz + 40f, d.fill)
+        d.fill.shader = null
+        @Suppress("UNUSED_EXPRESSION") t; @Suppress("UNUSED_EXPRESSION") s
+    }
+
+    private fun groundHazard(c: Canvas, o: Obstacle, t: Float) {
+        val z0 = max(o.z, cam.z + cam.near + 0.05f)
+        val z1 = o.z + o.kind.len
+        if (z1 <= z0 || o.z - cam.z > farZ) return
+        val a = fog(o.z)
+        val x0 = o.x - o.kind.hx; val x1 = o.x + o.kind.hx
+        if (o.kind == ObstacleKind.GAP) {
+            // void with depth: far wall lit, abyss gradient
+            d.quad(x0, 0f, z0, x1, 0f, z0, x1, 0f, z1, x0, 0f, z1)
+            d.fill.shader = LinearGradient(0f, cam.sy(0f, z1), 0f, cam.sy(0f, z0), Theme.withAlpha(0xFF000000.toInt(), a), Theme.withAlpha(0xFF0A0418.toInt(), a), Shader.TileMode.CLAMP)
+            c.drawPath(d.path, d.fill)
+            d.fill.shader = null
+            if (z1 > cam.z + cam.near) {
+                val r = d.faceRect(x0, -1.2f, x1, 0f, z1)
+                d.fill.shader = LinearGradient(0f, r.top, 0f, r.bottom, Theme.withAlpha(Theme.shade(world.road, 1.4f), a), Theme.withAlpha(0xFF000000.toInt(), a), Shader.TileMode.CLAMP)
+                c.drawRect(r, d.fill)
+                d.fill.shader = null
+            }
+            // hazard edge lights
+            for (ez in floatArrayOf(o.z, z1)) if (ez > cam.z + cam.near) {
+                d.line(c, x0, 0.02f, ez, x1, 0.02f, ez, Theme.withAlpha(Theme.ORANGE, a), max(2f, cam.scale(ez) * 0.08f))
+                val blink = if (((t * 3f).toInt() % 2) == 0) 1f else 0.4f
+                Textures.drawGlow(c, cam.sx(x0, ez), cam.sy(0.05f, ez), cam.scale(ez) * 0.35f, Theme.ORANGE, blink * a)
+                Textures.drawGlow(c, cam.sx(x1, ez), cam.sy(0.05f, ez), cam.scale(ez) * 0.35f, Theme.ORANGE, blink * a)
+            }
+        } else {
+            // damaged road: broken asphalt, cracks, hazard cones
+            d.quad(x0, 0f, z0, x1, 0f, z0, x1, 0f, z1, x0, 0f, z1)
+            d.fill.color = Theme.withAlpha(Theme.shade(world.road, 0.55f), a)
+            c.drawPath(d.path, d.fill)
+            val rr = kotlin.random.Random(o.id)
+            for (k in 0 until 7) {
+                val px = x0 + rr.nextFloat() * (x1 - x0); val pz = o.z + rr.nextFloat() * o.kind.len
+                if (pz < cam.z + cam.near + 0.1f) continue
+                val w = 0.25f + rr.nextFloat() * 0.45f
+                d.fillQuad(c, Theme.withAlpha(0xFF05060C.toInt(), a), px - w, 0f, pz, px + w * 0.4f, 0f, pz - 0.2f, px + w, 0f, pz + 0.25f, px - w * 0.3f, 0f, pz + 0.4f)
+                d.fillQuad(c, Theme.withAlpha(Theme.shade(world.road, 1.3f), a), px + w, 0f, pz + 0.25f, px + w + 0.1f, 0.12f, pz + 0.15f, px + w + 0.25f, 0.05f, pz + 0.4f, px + w * 0.6f, 0f, pz + 0.45f)
+            }
+            for (sx in floatArrayOf(x0 + 0.15f, x1 - 0.15f)) if (o.z > cam.z + cam.near) cone(c, sx, o.z, a)
+        }
+    }
+
+    private fun cone(c: Canvas, x: Float, z: Float, a: Float) {
+        d.path.reset()
+        d.moveTo(x - 0.22f, 0f, z); d.lineTo(x + 0.22f, 0f, z); d.lineTo(x + 0.03f, 0.62f, z); d.lineTo(x - 0.03f, 0.62f, z); d.path.close()
+        d.fill.color = Theme.withAlpha(Theme.ORANGE, a)
+        c.drawPath(d.path, d.fill)
+        d.fill.color = Theme.withAlpha(0xFFFFFFFF.toInt(), a)
+        val r = d.faceRect(x - 0.12f, 0.25f, x + 0.12f, 0.36f, z)
+        c.drawRect(r, d.fill)
+    }
+
+    // ------------------------------------------------------------------ scenery
+    private fun hash(k: Int, side: Int): Int {
+        var h = k * 374761393 + side * 668265263 + world.id.hashCode() * 2246822519L.toInt()
+        h = (h xor (h ushr 13)) * 1274126177
+        return h xor (h ushr 16)
+    }
+    private fun rnd01(h: Int, salt: Int) = (((h * 31 + salt * 977) ushr 1) % 10000) / 10000f
+
+    private val slot get() = when (world.scenery) { Scenery.CITY -> 15f; Scenery.TEMPLE -> 11f; Scenery.FROZEN -> 13f; Scenery.SPACE -> 12f; Scenery.BRIDGE -> 16f }
+
+    private fun sceneryItems(s: Float) {
+        val sp = slot
+        val k0 = floor((cam.z - sp) / sp).toInt()
+        val k1 = floor((cam.z + farZ) / sp).toInt()
+        for (k in k0..k1) {
+            val z = k * sp
+            item(z + 0.01f, K_SCEN_L, null, k)
+            item(z + 0.02f, K_SCEN_R, null, k)
+            if (world.scenery == Scenery.SPACE && k % 2 == 0) item(z + 6f, K_ARCH, null, k)
+            if (world.scenery == Scenery.TEMPLE && k % 6 == 0) item(z + 5f, K_ARCH, null, k)
+            if (world.scenery == Scenery.BRIDGE && k % 4 == 0) item(z + 8f, K_ARCH, null, k)
+            if (world.scenery == Scenery.CITY && k % 2 == 1) item(z + 7f, K_LAMP, null, k)
+        }
+    }
+
+    private fun scenery(c: Canvas, k: Int, side: Int, t: Float) {
+        val sp = slot
+        val z0 = k * sp
+        val h = hash(k, side)
+        val a = fog(z0)
+        if (a <= 0.01f) return
+        when (world.scenery) {
+            Scenery.CITY -> {
+                val gap = 1.5f + rnd01(h, 1) * 2f
+                val len = sp - gap
+                val ht = 9f + rnd01(h, 2) * 22f
+                val inner = 6.0f + rnd01(h, 3) * 1.6f
+                building(c, side, inner, inner + 9f, ht, z0, z0 + len, Textures.facades(world)[(h ushr 3) % 4], a)
+                if (rnd01(h, 4) < 0.55f) neonSign(c, side, inner, ht, z0 + len * 0.3f, h, t, a)
+            }
+            Scenery.BRIDGE -> {
+                // distant towers + guard rail
+                val ht = 14f + rnd01(h, 2) * 30f
+                if (rnd01(h, 5) < 0.7f) building(c, side, 15f + rnd01(h, 3) * 6f, 24f, ht, z0, z0 + sp * 0.7f, Textures.facades(world)[(h ushr 3) % 4], a * 0.9f)
+                rail(c, side, z0, z0 + sp, a)
+                if (rnd01(h, 4) < 0.45f) holo(c, side, z0 + sp * 0.5f, h, t, a)
+            }
+            Scenery.TEMPLE -> {
+                // stone wall with carved facade, pillars and lanterns
+                building(c, side, 7.2f, 12f, 6.5f + rnd01(h, 2) * 3f, z0, z0 + sp, Textures.facades(world)[(h ushr 3) % 4], a)
+                val px = side * 4.6f
+                d.box(c, px - 0.4f, px + 0.4f, 0f, 5.2f, z0 + 2f, z0 + 2.8f, 0xFF8A6A54.toInt(), 0xFF3A2820.toInt(), 0xFF5A4232.toInt(), 0xFFA88870.toInt(), a, 0xFF2A1C14.toInt())
+                d.box(c, px - 0.55f, px + 0.55f, 5.2f, 5.6f, z0 + 1.85f, z0 + 2.95f, 0xFFB09078.toInt(), 0xFF6A5040.toInt(), 0xFF6A5040.toInt(), 0xFFC8A890.toInt(), a)
+                if (z0 + 2f > cam.z + cam.near) {
+                    val lx = px - side * 0.7f
+                    val ly = 4.2f + sin(t * 2f + k) * 0.05f
+                    val r = d.faceRect(lx - 0.22f, ly - 0.45f, lx + 0.22f, ly + 0.2f, z0 + 2f)
+                    Textures.drawGlow(c, r.centerX(), r.centerY(), r.width() * 3f, 0xFFFFA040.toInt(), 0.8f * a)
+                    Theme.roundRect(c, r.left, r.top, r.right, r.bottom, r.width() * 0.4f, Theme.withAlpha(0xFFFF5A2A.toInt(), a))
+                    d.fill.color = Theme.withAlpha(0xFFFFE0A0.toInt(), a)
+                    c.drawRect(r.left + r.width() * 0.3f, r.top + r.height() * 0.2f, r.right - r.width() * 0.3f, r.bottom - r.height() * 0.2f, d.fill)
+                }
+            }
+            Scenery.FROZEN -> {
+                building(c, side, 8f + rnd01(h, 3) * 2f, 20f, 7f + rnd01(h, 2) * 12f, z0, z0 + sp * (0.6f + rnd01(h, 6) * 0.4f), Textures.facades(world)[(h ushr 3) % 4], a)
+                for (q in 0..1) {
+                    val tx = side * (4.8f + rnd01(h, 7 + q) * 2f)
+                    pine(c, tx, z0 + 2f + q * sp * 0.5f, 2.6f + rnd01(h, 9 + q) * 2.4f, a)
+                }
+            }
+            Scenery.SPACE -> {
+                building(c, side, 5.4f, 9f, 8f, z0, z0 + sp, Textures.facades(world)[(h ushr 3) % 4], a)
+                if (z0 > cam.z + cam.near) {
+                    val x = side * 5.38f
+                    val r = d.faceRect(x - 0.04f, 0.3f, x + 0.04f, 7.5f, z0)
+                    Textures.drawGlow(c, r.centerX(), cam.sy(0.4f, z0), cam.scale(z0) * 0.8f, world.neonA, 0.6f * a)
+                }
+            }
+        }
+    }
+
+    /** A building block along the road whose inner side wall faces the road, textured with a facade. */
+    private fun building(c: Canvas, side: Int, inner: Float, outer: Float, ht: Float, z0: Float, z1: Float, bmp: Bitmap, a: Float) {
+        if (z1 <= cam.z + cam.near) return
+        val x0 = if (side < 0) -outer else inner
+        val x1 = if (side < 0) -inner else outer
+        val zc = max(z0, cam.z + cam.near + 0.02f)
+        val uCrop = ((zc - z0) / (z1 - z0)).coerceIn(0f, 0.98f)
+        val ix = if (side < 0) x1 else x0
+        // inner face: quad (ix, 0..ht, zc..z1)
+        setSrc(bmp, uCrop)
+        // texture: u along z (near→far), v from top to bottom
+        dst[0] = cam.sx(ix, zc); dst[1] = cam.sy(ht, zc)
+        dst[2] = cam.sx(ix, z1); dst[3] = cam.sy(ht, z1)
+        dst[4] = cam.sx(ix, z1); dst[5] = cam.sy(0f, z1)
+        dst[6] = cam.sx(ix, zc); dst[7] = cam.sy(0f, zc)
+        drawMapped(c, bmp, a * 0.92f)
+        // front face (towards the camera)
+        if (z0 >= cam.z + cam.near) {
+            setSrc(bmp, 0f)
+            dst[0] = cam.sx(x0, z0); dst[1] = cam.sy(ht, z0)
+            dst[2] = cam.sx(x1, z0); dst[3] = cam.sy(ht, z0)
+            dst[4] = cam.sx(x1, z0); dst[5] = cam.sy(0f, z0)
+            dst[6] = cam.sx(x0, z0); dst[7] = cam.sy(0f, z0)
+            drawMapped(c, bmp, a)
+            val r = d.faceRect(x0, 0f, x1, ht, z0)
+            d.fill.shader = null
+            d.fill.color = Theme.withAlpha(0xFF000000.toInt(), 0.35f * a)
+            c.drawRect(r, d.fill)
+            // rim light
+            d.stroke.shader = null
+            d.stroke.color = Theme.withAlpha(world.neonA, 0.5f * a)
+            d.stroke.strokeWidth = 1.5f
+            c.drawLine(cam.sx(ix, z0), cam.sy(ht, z0), cam.sx(ix, z0), cam.sy(0f, z0), d.stroke)
+        }
+        // fog tint over far buildings
+        val fa = 1f - a
+        if (fa > 0.02f) {
+            d.quad(ix, ht, zc, ix, ht, z1, ix, 0f, z1, ix, 0f, zc)
+            d.fill.color = Theme.withAlpha(world.fog, fa * 0.6f)
+            c.drawPath(d.path, d.fill)
+        }
+    }
+
+    private fun setSrc(bmp: Bitmap, uCrop: Float) {
+        val w = bmp.width.toFloat(); val h = bmp.height.toFloat()
+        val u0 = w * uCrop
+        src[0] = u0; src[1] = 0f; src[2] = w; src[3] = 0f; src[4] = w; src[5] = h; src[6] = u0; src[7] = h
+    }
+
+    private fun drawMapped(c: Canvas, bmp: Bitmap, a: Float) {
+        if (!mtx.setPolyToPoly(src, 0, dst, 0, 4)) return
+        bmpPaint.alpha = (a.coerceIn(0f, 1f) * 255).toInt()
+        c.drawBitmap(bmp, mtx, bmpPaint)
+    }
+
+    private fun neonSign(c: Canvas, side: Int, inner: Float, ht: Float, z: Float, h: Int, t: Float, a: Float) {
+        if (z <= cam.z + cam.near) return
+        val x = side * (inner - 0.05f)
+        val y0 = 3.5f + rnd01(h, 11) * min(6f, ht - 5f).coerceAtLeast(0f)
+        val col = if (rnd01(h, 12) < 0.5f) world.neonA else world.neonB
+        val flick = if (rnd01(h, 13) < 0.2f && sin(t * 23f + h) > 0.6f) 0.3f else 1f
+        d.quad(x, y0 + 3.2f, z, x, y0 + 3.2f, z + 1.0f, x, y0, z + 1.0f, x, y0, z)
+        d.fill.color = Theme.withAlpha(0xFF0A0820.toInt(), a)
+        c.drawPath(d.path, d.fill)
+        d.stroke.shader = null
+        d.stroke.color = Theme.withAlpha(col, a * flick)
+        d.stroke.strokeWidth = max(1.5f, cam.scale(z) * 0.08f)
+        c.drawPath(d.path, d.stroke)
+        val cx = cam.sx(x, z + 0.5f); val cy = cam.sy(y0 + 1.6f, z + 0.5f)
+        Textures.drawGlow(c, cx, cy, cam.scale(z) * 2.6f, col, 0.45f * a * flick)
+        // glyph bars
+        for (q in 0 until 3) {
+            val yy = y0 + 0.6f + q * 0.9f
+            d.line(c, x, yy, z + 0.25f, x, yy, z + 0.75f, Theme.withAlpha(Theme.lerpColor(col, 0xFFFFFFFF.toInt(), 0.5f), a * flick), max(1.5f, cam.scale(z) * 0.12f))
+        }
+    }
+
+    private fun rail(c: Canvas, side: Int, z0: Float, z1: Float, a: Float) {
+        val x = side * (RW + 0.6f)
+        val zc = max(z0, cam.z + 2.5f)
+        if (z1 <= zc) return
+        d.line(c, x, 1.0f, zc, x, 1.0f, z1, Theme.withAlpha(world.neonA, a), max(1.5f, cam.scale(zc) * 0.06f))
+        d.line(c, x, 0.5f, zc, x, 0.5f, z1, Theme.withAlpha(Theme.shade(world.neonA, 0.6f), a), max(1f, cam.scale(zc) * 0.04f))
+        if (z0 > cam.z + cam.near) d.line(c, x, 0f, z0, x, 1.0f, z0, Theme.withAlpha(0xFF6A5A8A.toInt(), a), max(1.5f, cam.scale(z0) * 0.08f))
+    }
+
+    private fun holo(c: Canvas, side: Int, z: Float, h: Int, t: Float, a: Float) {
+        if (z <= cam.z + cam.near) return
+        val x0 = side * 5.2f; val x1 = side * 9.5f
+        val y0 = 4.5f + rnd01(h, 14) * 3f
+        val r = d.faceRect(min(x0, x1), y0, max(x0, x1), y0 + 2.4f, z)
+        val col = if (rnd01(h, 15) < 0.5f) world.neonA else world.neonB
+        val flick = 0.75f + 0.25f * sin(t * 9f + h)
+        d.fill.color = Theme.withAlpha(col, 0.18f * a * flick)
+        c.drawRect(r, d.fill)
+        d.stroke.shader = null
+        d.stroke.color = Theme.withAlpha(col, 0.9f * a * flick)
+        d.stroke.strokeWidth = 2f
+        c.drawRect(r, d.stroke)
+        val words = arrayOf("SMASH", "GLASS", "RUN", "NEON", "FAST", "BREAK")
+        Theme.drawText(c, words[(h ushr 5) % words.size], r.centerX(), r.centerY() + r.height() * 0.2f, r.height() * 0.55f, Theme.withAlpha(0xFFFFFFFF.toInt(), flick), Theme.Font.TITLE, alpha = a)
+        // scanlines
+        var yy = r.top
+        d.stroke.strokeWidth = 1f
+        d.stroke.color = Theme.withAlpha(col, 0.3f * a)
+        while (yy < r.bottom) { c.drawLine(r.left, yy, r.right, yy, d.stroke); yy += 4f }
+    }
+
+    private fun pine(c: Canvas, x: Float, z: Float, ht: Float, a: Float) {
+        if (z <= cam.z + cam.near) return
+        d.box(c, x - 0.12f, x + 0.12f, 0f, ht * 0.25f, z, z + 0.2f, 0xFF5A3A28.toInt(), 0xFF3A2418.toInt(), 0xFF3A2418.toInt(), null, a)
+        for (q in 0 until 3) {
+            val yb = ht * (0.2f + q * 0.25f); val w = ht * (0.42f - q * 0.1f)
+            d.path.reset()
+            d.moveTo(x - w, yb, z); d.lineTo(x + w, yb, z); d.lineTo(x, yb + ht * 0.42f, z); d.path.close()
+            d.fill.color = Theme.withAlpha(Theme.lerpColor(0xFF1E5A5A.toInt(), 0xFF2A7A6A.toInt(), q / 2f), a)
+            c.drawPath(d.path, d.fill)
+            d.path.reset()
+            d.moveTo(x - w * 0.55f, yb + ht * 0.18f, z); d.lineTo(x + w * 0.55f, yb + ht * 0.18f, z); d.lineTo(x, yb + ht * 0.42f, z); d.path.close()
+            d.fill.color = Theme.withAlpha(0xFFF4FAFF.toInt(), a)
+            c.drawPath(d.path, d.fill)
+        }
+    }
+
+    private fun lamp(c: Canvas, k: Int, t: Float) {
+        val z = k * slot + 7f
+        if (z <= cam.z + cam.near) return
+        val a = fog(z)
+        for (side in intArrayOf(-1, 1)) {
+            val x = side * (RW + 0.9f)
+            d.line(c, x, 0f, z, x, 6.2f, z, Theme.withAlpha(0xFF2A3050.toInt(), a), max(2f, cam.scale(z) * 0.12f))
+            d.line(c, x, 6.2f, z, x - side * 1.6f, 6.4f, z, Theme.withAlpha(0xFF2A3050.toInt(), a), max(2f, cam.scale(z) * 0.1f))
+            val lx = cam.sx(x - side * 1.6f, z); val ly = cam.sy(6.3f, z)
+            Textures.drawGlow(c, lx, ly, cam.scale(z) * 1.8f, world.neonA, 0.55f * a)
+            Textures.drawGlow(c, cam.sx(x - side * 1.6f, z), cam.sy(0f, z), cam.scale(z) * 2.2f, world.neonA, 0.12f * a)
+        }
+        @Suppress("UNUSED_EXPRESSION") t
+    }
+
+    /** Overhead structure spanning the road: space ribs, temple gates, bridge pylons. */
+    private fun arch(c: Canvas, k: Int, t: Float) {
+        val z = k * slot + when (world.scenery) { Scenery.SPACE -> 6f; Scenery.TEMPLE -> 5f; else -> 8f }
+        if (z + 0.8f <= cam.z + cam.near) return
+        val a = fog(z)
+        when (world.scenery) {
+            Scenery.SPACE -> {
+                val top = 0xFF4A5470.toInt(); val bot = 0xFF1C2236.toInt()
+                d.box(c, -5.4f, -4.6f, 0f, 8f, z, z + 0.8f, top, bot, 0xFF2A3048.toInt(), 0xFF6A7490.toInt(), a)
+                d.box(c, 4.6f, 5.4f, 0f, 8f, z, z + 0.8f, top, bot, 0xFF2A3048.toInt(), 0xFF6A7490.toInt(), a)
+                d.box(c, -5.4f, 5.4f, 7.2f, 8f, z, z + 0.8f, top, bot, 0xFF2A3048.toInt(), 0xFF8A93B0.toInt(), a)
+                if (z > cam.z + cam.near) {
+                    val glowA = 0.7f + 0.3f * sin(t * 4f + k)
+                    d.line(c, -4.6f, 7.15f, z, 4.6f, 7.15f, z, Theme.withAlpha(world.neonA, a * glowA), max(2f, cam.scale(z) * 0.1f))
+                    d.line(c, -4.62f, 0.4f, z, -4.62f, 7.1f, z, Theme.withAlpha(world.neonB, a * glowA), max(2f, cam.scale(z) * 0.08f))
+                    d.line(c, 4.62f, 0.4f, z, 4.62f, 7.1f, z, Theme.withAlpha(world.neonB, a * glowA), max(2f, cam.scale(z) * 0.08f))
+                }
+            }
+            Scenery.TEMPLE -> {
+                val red = 0xFFC8302A.toInt(); val dark = 0xFF7A1A14.toInt()
+                d.box(c, -5.2f, -4.5f, 0f, 7.4f, z, z + 0.7f, red, dark, dark, null, a)
+                d.box(c, 4.5f, 5.2f, 0f, 7.4f, z, z + 0.7f, red, dark, dark, null, a)
+                d.box(c, -6.2f, 6.2f, 7.4f, 8.1f, z - 0.1f, z + 0.8f, 0xFF2A1A14.toInt(), 0xFF140A08.toInt(), 0xFF140A08.toInt(), 0xFF3A2A20.toInt(), a)
+                d.box(c, -5.6f, 5.6f, 6.2f, 6.6f, z, z + 0.7f, red, dark, dark, null, a)
+            }
+            else -> { // bridge pylon + cables
+                for (side in intArrayOf(-1, 1)) {
+                    val x = side * 5.4f
+                    d.box(c, x - 0.5f, x + 0.5f, 0f, 26f, z, z + 1f, 0xFF3A2456.toInt(), 0xFF140A24.toInt(), 0xFF22143A.toInt(), null, a)
+                    if (z > cam.z + 6f) {
+                        d.line(c, x - side * 0.5f, 25f, z, x - side * 0.5f, 0.5f, z, Theme.withAlpha(world.neonA, 0.8f * a), max(1.5f, cam.scale(z) * 0.08f))
+                        for (q in 1..5) d.line(c, x, 24f, z + 0.5f, x, 1.2f, z + 0.5f + q * 6f, Theme.withAlpha(world.neonB, 0.5f * a), max(1f, cam.scale(z) * 0.03f))
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ weather
+    private fun weather(c: Canvas, t: Float) {
+        if (world.scenery != Scenery.FROZEN || reducedFx) return
+        d.fill.shader = null
+        for (i in 0 until 60) {
+            val px = ((i * 97.3f + t * (20f + i % 7 * 6f) + sin(t + i) * 20f) % (Game.W + 40f)) - 20f
+            val py = ((i * 151.7f + t * (90f + i % 5 * 30f)) % (Game.H + 40f)) - 20f
+            d.fill.color = Theme.withAlpha(0xFFFFFFFF.toInt(), 0.5f + (i % 3) * 0.15f)
+            c.drawCircle(px, py, 1.5f + (i % 4) * 0.9f, d.fill)
+        }
+    }
+
+    // ------------------------------------------------------------------ obstacles
+    private fun obstacle(c: Canvas, o: Obstacle, sim: RunSim, t: Float, targetable: (Obstacle) -> Boolean) {
+        var a = fog(o.z)
+        if (a <= 0.01f) return
+        var xo = 0f
+        var yo = 0f
+        if (o.state == 3) { // knocked aside by a shield
+            val k = min(1f, o.knockT / 0.5f)
+            xo = (if (o.x >= sim.x) 1f else -1f) * k * 3f
+            yo = sin(k * 3.14f) * 1.2f
+            a *= 1f - k * 0.7f
+        }
+        val x = o.x + xo
+        val z = o.z
+        val z1 = z + o.kind.len
+        when (o.kind) {
+            ObstacleKind.GLASS -> glass.drawPanel(c, o, world, t, targetable(o), sim.pendingDamage(o) > 0f, a)
+            ObstacleKind.BARRIER -> {
+                d.box(c, x - 1.05f, x + 1.05f, yo, 0.85f + yo, z, z1, 0xFFE8EAF2.toInt(), 0xFF8A90A8.toInt(), 0xFF6A7088.toInt(), 0xFFF4F6FF.toInt(), a, 0xFF3A4058.toInt())
+                if (z > cam.z + cam.near) {
+                    val r = d.faceRect(x - 1.05f, 0.2f + yo, x + 1.05f, 0.62f + yo, z)
+                    stripes(c, r, a)
+                    d.line(c, x - 1.05f, 0.86f + yo, z, x + 1.05f, 0.86f + yo, z, Theme.withAlpha(world.neonB, a), max(2f, cam.scale(z) * 0.07f))
+                    Textures.drawGlow(c, r.centerX(), r.top, r.width() * 0.6f, world.neonB, 0.25f * a)
+                }
+            }
+            ObstacleKind.BARRICADE -> {
+                for (lx in floatArrayOf(-0.85f, 0.85f)) d.box(c, x + lx - 0.08f, x + lx + 0.08f, yo, 1.0f + yo, z + 0.2f, z + 0.35f, 0xFF3A4058.toInt(), 0xFF1A1E2E.toInt(), 0xFF22283A.toInt(), null, a)
+                d.box(c, x - 1.05f, x + 1.05f, 0.45f + yo, 0.95f + yo, z, z + 0.15f, 0xFFFF7A1A.toInt(), 0xFFB34A00.toInt(), 0xFF8A3A00.toInt(), 0xFFFFB070.toInt(), a)
+                if (z > cam.z + cam.near) {
+                    val r = d.faceRect(x - 1.05f, 0.45f + yo, x + 1.05f, 0.95f + yo, z)
+                    stripes(c, r, a)
+                    val blink = if (((t * 2.5f + o.id).toInt() % 2) == 0) 1f else 0.25f
+                    for (lx in floatArrayOf(-0.85f, 0.85f)) {
+                        val px = cam.sx(x + lx, z); val py = cam.sy(1.08f + yo, z)
+                        Textures.drawGlow(c, px, py, cam.scale(z) * 0.45f, 0xFFFFB020.toInt(), blink * a)
+                        d.fill.color = Theme.withAlpha(0xFFFFE070.toInt(), a)
+                        c.drawCircle(px, py, cam.scale(z) * 0.07f, d.fill)
+                    }
+                }
+            }
+            ObstacleKind.VEHICLE, ObstacleKind.ONCOMING -> car(c, o, x, yo, a, t)
+            ObstacleKind.OVERHEAD -> {
+                // gantry beam with hazard stripes; posts outside the lane
+                for (lx in floatArrayOf(-1.22f, 1.22f)) d.box(c, x + lx - 0.07f, x + lx + 0.07f, 0f, 3.4f, z + 0.2f, z + 0.35f, 0xFF4A5470.toInt(), 0xFF1C2236.toInt(), 0xFF2A3048.toInt(), null, a)
+                d.box(c, x - 1.25f, x + 1.25f, 1.1f, 1.6f, z, z1, 0xFFFFC531.toInt(), 0xFFB38600.toInt(), 0xFF8A6A00.toInt(), 0xFFFFE080.toInt(), a)
+                d.box(c, x - 1.25f, x + 1.25f, 3.0f, 3.4f, z, z1, 0xFF4A5470.toInt(), 0xFF1C2236.toInt(), 0xFF2A3048.toInt(), 0xFF6A7490.toInt(), a)
+                if (z > cam.z + cam.near) {
+                    val r = d.faceRect(x - 1.25f, 1.1f, x + 1.25f, 1.6f, z)
+                    stripes(c, r, a, 0xFF111111.toInt())
+                    d.line(c, x - 1.2f, 1.08f, z, x + 1.2f, 1.08f, z, Theme.withAlpha(world.neonA, a), max(2f, cam.scale(z) * 0.06f))
+                    Textures.drawGlow(c, r.centerX(), r.bottom, r.width() * 0.5f, world.neonA, 0.4f * a)
+                    // warning sign hanging between bars
+                    val sr = d.faceRect(x - 0.55f, 1.9f, x + 0.55f, 2.8f, z)
+                    Theme.roundRect(c, sr.left, sr.top, sr.right, sr.bottom, sr.width() * 0.12f, Theme.withAlpha(0xFF0A0F2E.toInt(), a))
+                    Icons.draw(c, Icon.DOWN, sr.centerX(), sr.centerY(), sr.height() * 0.7f, Theme.withAlpha(Theme.CYAN, a))
+                }
+            }
+            ObstacleKind.BLOCKER -> truck(c, o, x, a)
+            else -> {}
+        }
+    }
+
+    private fun stripes(c: Canvas, r: RectF, a: Float, dark: Int = 0xFFFF5A1A.toInt()) {
+        c.save()
+        c.clipRect(r)
+        val w = r.height() * 0.9f
+        var xx = r.left - r.height()
+        d.fill.shader = null
+        d.fill.color = Theme.withAlpha(dark, a)
+        while (xx < r.right) {
+            d.path.reset()
+            d.path.moveTo(xx, r.bottom); d.path.lineTo(xx + w * 0.5f, r.bottom); d.path.lineTo(xx + w * 0.5f + r.height(), r.top); d.path.lineTo(xx + r.height(), r.top); d.path.close()
+            c.drawPath(d.path, d.fill)
+            xx += w
+        }
+        c.restore()
+    }
+
+    private val carColors = intArrayOf(0xFFE83A5A.toInt(), 0xFF2A8AFF.toInt(), 0xFFF2F4FF.toInt(), 0xFF2BE38A.toInt(), 0xFFFFB020.toInt(), 0xFF8B5CFF.toInt())
+
+    private fun car(c: Canvas, o: Obstacle, x: Float, yo: Float, a: Float, t: Float) {
+        val z = o.z; val z1 = z + o.kind.len
+        val body = carColors[o.variant.mod(carColors.size)]
+        val dark = Theme.shade(body, 0.45f)
+        val wheel = 0xFF0A0A12.toInt()
+        // wheels
+        for (wz in floatArrayOf(z + 0.6f, z1 - 0.7f)) for (wx in floatArrayOf(-0.85f, 0.85f))
+            d.box(c, x + wx - 0.14f, x + wx + 0.14f, 0f + yo, 0.55f + yo, wz, wz + 0.6f, wheel, wheel, wheel, null, a)
+        d.box(c, x - 0.95f, x + 0.95f, 0.25f + yo, 0.78f + yo, z, z1, body, dark, Theme.shade(body, 0.7f), Theme.lerpColor(body, 0xFFFFFFFF.toInt(), 0.2f), a, dark)
+        // cabin
+        val cz0 = z + (if (o.oncoming) 1.3f else 0.9f); val cz1 = z1 - (if (o.oncoming) 0.8f else 1.2f)
+        d.box(c, x - 0.78f, x + 0.78f, 0.78f + yo, 1.2f + yo, cz0, cz1, 0xFF1A2A4A.toInt(), 0xFF0A1428.toInt(), 0xFF142038.toInt(), Theme.shade(body, 0.85f), a)
+        if (z > cam.z + cam.near) {
+            val r = d.faceRect(x - 0.95f, 0.25f + yo, x + 0.95f, 0.78f + yo, z)
+            val lw = r.width() * 0.2f
+            if (o.oncoming) {
+                // headlights + beams
+                val pulse = 0.85f + 0.15f * sin(t * 10f)
+                for (lx in floatArrayOf(r.left + lw * 0.7f, r.right - lw * 0.7f)) {
+                    Textures.drawGlow(c, lx, r.top + r.height() * 0.35f, r.width() * 0.5f, 0xFFFFF6D0.toInt(), pulse * a)
+                    d.fill.color = Theme.withAlpha(0xFFFFFFFF.toInt(), a)
+                    c.drawCircle(lx, r.top + r.height() * 0.35f, r.height() * 0.13f, d.fill)
+                }
+                val gz = z - 6f
+                if (gz > cam.z + cam.near) {
+                    d.quad(x - 0.9f, 0.01f, z, x + 0.9f, 0.01f, z, x + 1.4f, 0.01f, gz, x - 1.4f, 0.01f, gz)
+                    d.fill.shader = LinearGradient(0f, cam.sy(0f, z), 0f, cam.sy(0f, gz), Theme.withAlpha(0xFFFFF6D0.toInt(), 0.3f * a), 0x00FFFFFF, Shader.TileMode.CLAMP)
+                    c.drawPath(d.path, d.fill)
+                    d.fill.shader = null
+                }
+                // warning chevron above
+                val wy = cam.sy(1.9f + yo + 0.1f * sin(t * 8f), z)
+                Icons.draw(c, Icon.DOWN, cam.sx(x, z), wy, cam.scale(z) * 0.7f, Theme.withAlpha(Theme.ALERT, a))
+            } else {
+                for (lx in floatArrayOf(r.left + lw * 0.6f, r.right - lw * 0.6f)) {
+                    Textures.drawGlow(c, lx, r.top + r.height() * 0.3f, r.width() * 0.3f, 0xFFFF2A3A.toInt(), 0.8f * a)
+                    d.fill.color = Theme.withAlpha(0xFFFF4A5A.toInt(), a)
+                    c.drawRect(lx - lw * 0.45f, r.top + r.height() * 0.18f, lx + lw * 0.45f, r.top + r.height() * 0.42f, d.fill)
+                }
+                // plate
+                d.fill.color = Theme.withAlpha(0xFFF2F4FF.toInt(), a)
+                c.drawRect(r.centerX() - lw * 0.6f, r.top + r.height() * 0.55f, r.centerX() + lw * 0.6f, r.top + r.height() * 0.8f, d.fill)
+            }
+        }
+    }
+
+    private val truckColors = intArrayOf(0xFF2A6AD8.toInt(), 0xFFD8402A.toInt(), 0xFF2AA86A.toInt(), 0xFF8A4AD8.toInt())
+
+    private fun truck(c: Canvas, o: Obstacle, x: Float, a: Float) {
+        val z = o.z; val z1 = z + o.kind.len
+        val col = truckColors[o.variant.mod(truckColors.size)]
+        for (wz in floatArrayOf(z + 0.5f, z + 1.6f, z1 - 1.2f)) for (wx in floatArrayOf(-0.9f, 0.9f))
+            d.box(c, x + wx - 0.17f, x + wx + 0.17f, 0f, 0.7f, wz, wz + 0.75f, 0xFF0A0A12.toInt(), 0xFF0A0A12.toInt(), 0xFF0A0A12.toInt(), null, a)
+        d.box(c, x - 1.1f, x + 1.1f, 0.6f, 3.6f, z, z1, Theme.lerpColor(col, 0xFFFFFFFF.toInt(), 0.15f), Theme.shade(col, 0.5f), Theme.shade(col, 0.42f), Theme.lerpColor(Theme.shade(col, 0.6f), 0xFF8A94B8.toInt(), 0.35f), a, Theme.shade(col, 0.2f))
+        // side stripes so trucks passing alongside read as vehicles
+        val zs = max(z, cam.z + 1.5f)
+        if (z1 > zs) for (sx in floatArrayOf(x - 1.1f, x + 1.1f)) {
+            if ((sx < cam.x) == (x < cam.x)) {
+                d.line(c, sx, 3.45f, zs, sx, 3.45f, z1, Theme.withAlpha(0xFFFFFFFF.toInt(), 0.35f * a), min(8f, max(1.5f, cam.scale(zs) * 0.05f)))
+                d.line(c, sx, 1.0f, zs, sx, 1.0f, z1, Theme.withAlpha(Theme.ORANGE, 0.7f * a), min(8f, max(1.5f, cam.scale(zs) * 0.05f)))
+            }
+        }
+        if (z > cam.z + cam.near) {
+            val r = d.faceRect(x - 1.1f, 0.6f, x + 1.1f, 3.6f, z)
+            d.stroke.shader = null
+            d.stroke.color = Theme.withAlpha(Theme.shade(col, 0.35f), a)
+            d.stroke.strokeWidth = max(1.5f, r.width() * 0.012f)
+            c.drawLine(r.centerX(), r.top + 3f, r.centerX(), r.bottom - 3f, d.stroke)
+            for (q in 1..3) { val yy = r.top + r.height() * q / 4f; c.drawLine(r.left + 4f, yy, r.right - 4f, yy, d.stroke) }
+            // reflective bumper
+            val br = d.faceRect(x - 1.1f, 0.5f, x + 1.1f, 0.68f, z)
+            stripes(c, br, a, 0xFFFF2A3A.toInt())
+            for (lx in floatArrayOf(r.left + r.width() * 0.08f, r.right - r.width() * 0.08f)) {
+                Textures.drawGlow(c, lx, br.top - 4f, r.width() * 0.18f, 0xFFFF2A3A.toInt(), 0.8f * a)
+            }
+            // side-swipe hint arrows
+            Icons.draw(c, Icon.LEFT, r.left + r.width() * 0.25f, r.centerY(), r.width() * 0.18f, Theme.withAlpha(0xCCFFFFFF.toInt(), a))
+            Icons.draw(c, Icon.RIGHT, r.right - r.width() * 0.25f, r.centerY(), r.width() * 0.18f, Theme.withAlpha(0xCCFFFFFF.toInt(), a))
+        }
+    }
+
+    // ------------------------------------------------------------------ pickups
+    private fun coin(c: Canvas, cn: com.glassbreaker.core.Coin, t: Float) {
+        if (!cam.visible(cn.z)) return
+        val a = fog(cn.z)
+        val sc = cam.scale(cn.z)
+        val bob = sin(t * 4f + cn.phase) * 0.08f
+        val px = cam.sx(cn.x, cn.z); val py = cam.sy(cn.y + 0.55f + bob, cn.z)
+        val rad = sc * 0.36f
+        if (rad < 1f) return
+        Textures.drawGlow(c, px, py, rad * 2.4f, Theme.GOLD, 0.35f * a)
+        val frames = Textures.coinFrames()
+        val fr = frames[((t * 12f + cn.phase * 4f).toInt()).mod(frames.size)]
+        rect.set(px - rad, py - rad, px + rad, py + rad)
+        Textures.bmpPaint.alpha = (a * 255).toInt()
+        c.drawBitmap(fr, null, rect, Textures.bmpPaint)
+        Textures.bmpPaint.alpha = 255
+    }
+
+    private fun pickup(c: Canvas, p: com.glassbreaker.core.Pickup, t: Float) {
+        if (!cam.visible(p.z)) return
+        val a = fog(p.z)
+        val sc = cam.scale(p.z)
+        val px = cam.sx(p.x, p.z); val py = cam.sy(p.y + 1.0f + sin(t * 3f) * 0.12f, p.z)
+        val rad = sc * 0.55f
+        val col = powerColor(p.kind)
+        Textures.drawGlow(c, px, py, rad * 2.6f, col, 0.6f * a)
+        d.fill.shader = android.graphics.RadialGradient(px - rad * 0.3f, py - rad * 0.3f, rad * 1.3f, Theme.withAlpha(Theme.lerpColor(col, 0xFFFFFFFF.toInt(), 0.5f), 0.9f * a), Theme.withAlpha(Theme.shade(col, 0.4f), 0.9f * a), Shader.TileMode.CLAMP)
+        c.drawCircle(px, py, rad, d.fill)
+        d.fill.shader = null
+        d.stroke.shader = null
+        d.stroke.color = Theme.withAlpha(0xFFFFFFFF.toInt(), 0.9f * a)
+        d.stroke.strokeWidth = max(1.5f, rad * 0.08f)
+        c.drawCircle(px, py, rad, d.stroke)
+        Icons.draw(c, powerIcon(p.kind), px, py, rad * 1.1f, Theme.withAlpha(0xFFFFFFFF.toInt(), a))
+        // rotating ring
+        rect.set(px - rad * 1.3f, py - rad * 0.4f, px + rad * 1.3f, py + rad * 0.4f)
+        d.stroke.color = Theme.withAlpha(col, 0.8f * a)
+        c.drawArc(rect, t * 200f, 250f, false, d.stroke)
+    }
+
+    fun powerColor(k: PowerUp) = when (k) {
+        PowerUp.MAGNET -> 0xFFFF3B5C.toInt(); PowerUp.SHIELD -> 0xFF29E6FF.toInt(); PowerUp.MULTIBALL -> 0xFFFFC531.toInt()
+        PowerUp.SLOWMO -> 0xFF8B5CFF.toInt(); PowerUp.MEGA_SMASH -> 0xFFFF7A1A.toInt()
+    }
+
+    fun powerIcon(k: PowerUp) = when (k) {
+        PowerUp.MAGNET -> Icon.MAGNET; PowerUp.SHIELD -> Icon.SHIELD; PowerUp.MULTIBALL -> Icon.MULTI
+        PowerUp.SLOWMO -> Icon.HOURGLASS; PowerUp.MEGA_SMASH -> Icon.BOMB
+    }
+
+    private fun ballDraw(c: Canvas, b: com.glassbreaker.core.Ball) {
+        if (!cam.visible(b.z)) return
+        // trail
+        d.stroke.shader = null
+        var px = cam.sx(b.x, b.z); var py = cam.sy(b.y, b.z)
+        val sc = cam.scale(b.z)
+        for (i in 1 until b.trailN) {
+            val tz = b.trail[i * 3 + 2]
+            if (!cam.visible(tz)) break
+            val qx = cam.sx(b.trail[i * 3], tz); val qy = cam.sy(b.trail[i * 3 + 1], tz)
+            val k = 1f - i / b.trailN.toFloat()
+            d.stroke.color = Theme.withAlpha(ball.trail, 0.7f * k)
+            d.stroke.strokeWidth = max(1.5f, cam.scale(tz) * 0.24f * k)
+            c.drawLine(px, py, qx, qy, d.stroke)
+            px = qx; py = qy
+        }
+        val cx = cam.sx(b.x, b.z); val cy = cam.sy(b.y, b.z)
+        val rad = max(3f, sc * 0.17f)
+        Textures.drawGlow(c, cx, cy, rad * 3f, ball.trail, 0.5f)
+        rect.set(cx - rad, cy - rad, cx + rad, cy + rad)
+        c.drawBitmap(Textures.ball(ball), null, rect, Textures.bmpPaint)
+    }
+
+    // ------------------------------------------------------------------ runner
+    private fun runner(c: Canvas, sim: RunSim, t: Float) {
+        val z = sim.s
+        val u = cam.scale(z)
+        val px = cam.sx(sim.x, z)
+        val feet = cam.sy(sim.y, z)
+        // ground shadow
+        val gy = cam.sy(0f, z)
+        val sh = (1f - sim.y / 3f).coerceIn(0.3f, 1f)
+        rect.set(px - u * 0.45f * sh, gy - u * 0.1f * sh, px + u * 0.45f * sh, gy + u * 0.1f * sh)
+        d.fill.shader = null
+        d.fill.color = 0x66000000
+        c.drawOval(rect, d.fill)
+        val pose = when (sim.state) {
+            RunnerState.JUMP -> Pose.JUMP
+            RunnerState.SLIDE -> Pose.SLIDE
+            RunnerState.CRASH -> Pose.CRASH
+            else -> Pose.RUN
+        }
+        val k = when (sim.state) {
+            RunnerState.JUMP -> sim.jumpT / Tuning.JUMP_T
+            RunnerState.SLIDE -> sim.slideT / Tuning.SLIDE_T
+            RunnerState.CRASH -> sim.crashT
+            else -> 0f
+        }
+        val throwK = (1f - sim.throwT / 0.28f).coerceIn(0f, 1f)
+        val lean = ((Tuning.laneX(sim.lane) - sim.x) / Tuning.LANE_W).coerceIn(-1f, 1f)
+        val blink = sim.invulnT > 0f && ((t * 16f).toInt() % 2 == 0)
+        RunnerArt.drawBack(c, px, feet, u, character, pose, sim.s * 1.15f, k, throwK, lean, if (blink) 0.45f else 1f)
+        // muzzle flash
+        if (throwK > 0.6f) Textures.drawGlow(c, px + u * 0.42f, feet - u * 1.35f, u * 0.5f * throwK, ball.trail, throwK)
+        if (sim.shieldT > 0f) {
+            val fade = if (sim.shieldT < 2f) (if ((t * 8f).toInt() % 2 == 0) 0.4f else 1f) else 1f
+            val cy = feet - u * 0.9f
+            Textures.drawGlow(c, px, cy, u * 1.5f, Theme.CYAN, 0.35f * fade)
+            d.stroke.shader = null
+            d.stroke.color = Theme.withAlpha(Theme.CYAN, 0.75f * fade)
+            d.stroke.strokeWidth = 3f
+            rect.set(px - u * 0.9f, cy - u * 1.15f, px + u * 0.9f, cy + u * 1.0f)
+            c.drawOval(rect, d.stroke)
+            d.stroke.color = Theme.withAlpha(0xFFFFFFFF.toInt(), 0.5f * fade)
+            c.drawArc(rect, 200f + t * 90f, 60f, false, d.stroke)
+        }
+        if (sim.magnetT > 0f) {
+            val r0 = u * (0.8f + ((t * 1.5f) % 1f) * 0.9f)
+            d.stroke.color = Theme.withAlpha(0xFFFF3B5C.toInt(), 0.5f * (1f - (t * 1.5f) % 1f))
+            d.stroke.strokeWidth = 2.5f
+            rect.set(px - r0, gy - r0 * 0.25f, px + r0, gy + r0 * 0.25f)
+            c.drawOval(rect, d.stroke)
+        }
+    }
+
+    /** Screen rect of a glass panel, padded for generous tap targets. */
+    fun glassRect(o: Obstacle, out: RectF, pad: Float): Boolean {
+        if (!cam.visible(o.z)) return false
+        val r = d.faceRect(o.x - o.kind.hx, 0f, o.x + o.kind.hx, o.kind.y1, o.z)
+        out.set(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad)
+        return true
+    }
+
+    /** Is [o] a glass panel whose current hp is not already covered by balls in flight? */
+    fun needsBall(sim: RunSim, o: Obstacle) = o.isGlass && o.state == 0 && sim.pendingDamage(o) < o.hp - 0.001f
+
+    @Suppress("unused") private fun unusedRefs() = listOf(abs(0f), Difficulty.tierNames, GlassType.STANDARD)
+}

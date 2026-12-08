@@ -1,130 +1,131 @@
-# Shadow Play
+# Glass Breaker
 
-An offline puzzle-adventure game for Android. You drag a glowing light orb, and the
-shadows of ancient ruins stretch and swing. Some shadows become solid bridges that
-the explorer can walk across to reach the portal.
+A neon 3D endless runner for Android. You sprint down a three-lane road, smash glass panels by
+tapping them, and dodge traffic, gaps, beams and trucks with swipes. Runs get faster the longer
+you survive. The game works fully offline and has no real-money purchases.
 
 ![Home](docs/screenshots/03_home.png)
-![Gameplay](docs/screenshots/08_game_bridge_formed.png)
+![Gameplay](docs/screenshots/07_run_neon_city.png)
 
-## Highlights
+## Controls
 
-- **20 handcrafted levels** in the world *The Lost Ruins*. Mechanics arrive gradually:
-  - 1–3: the basics
-  - 4–6: gaps
-  - 7–9: blocks you can move
-  - 10–12: several shadow casters at once
-  - 13–15: star collecting
-  - 16–18: rotating walls and limited light
-  - 19–20: everything combined
-- **Deterministic shadow projection.** Each caster is a box. The point light projects
-  its top corners onto the ground, and the shadow is the convex hull of those points
-  plus the footprint. A shadow-zone tile turns into a walkable bridge when the shadow
-  covers it.
-- **Tap to move** with BFS pathfinding. The **hint, undo, reset and pause** controls
-  all work.
-- **Three stars per level:** one for finishing, plus two rule-based stars (move limit,
-  time limit or collecting all star relics).
-- **Automated solvability check.** A built-in solver proves that every level can be
-  solved and that every star can be reached. The same solver drives the in-game hints.
-- **Graphics drawn entirely in code:** an isometric board, glowing orb, portal,
-  explorer character, castles and floating islands, particles, and animated UI that
-  follows the design system (colours `#FFD64D / #7A3CFF / #FF6A00 / #1B0E3D`; fonts
-  Baloo 2 for headers and Nunito for body text).
-- **Procedural audio:** music loops and sound effects are synthesised on the device.
-  Haptics are included too.
-- **Screens:** Splash, Story intro, Home, World map, Level select, Gameplay, Level
-  complete, Pause, How to play, Characters, Light orbs, Collection, Daily challenge,
-  Events, Achievements, Shop and Settings.
-- **Fully offline.** No ads, in-app purchases, accounts or analytics. Progress is saved
-  locally as versioned JSON. Saves are atomic (write to a temp file, then rename) and
-  keep a backup copy.
+There are no on-screen gameplay buttons; everything is a gesture.
 
-## Tech note
+| Gesture | Action |
+|---|---|
+| Tap glass | Throw a metal ball. The runner keeps running. Keep tapping to break reinforced panels. |
+| Swipe up | Jump over low walls, barricades, cars, gaps and damaged road |
+| Swipe down | Slide under overhead beams (also cancels a jump) |
+| Swipe left / right | Change lanes |
 
-The requirements suggested Unity. The game is instead built as a **native Kotlin
-Android app** using a custom `View` render loop and has no third-party runtime
-libraries, so the APK is only about 1.5 MB. The game logic in `core/` (level parser,
-shadow field and solver) is pure Kotlin. It could be ported to another engine without
-much work.
+Input priority: UI first, then swipe, then glass tap. A swipe that starts on glass is still a swipe.
+Taps use padded hit areas, so small, far panels are easy to hit.
 
-## Project layout
+## Features
 
-```
-app/src/main/java/com/shadowplay/
-  core/     Geometry, Level + parser, Shadows (projection & walkability), Solver
-  game/     GameScreen (input, HUD, win flow), Board (isometric renderer), Session, overlays
-  screens/  Menus and content pages
-  engine/   Game singleton, GameView render loop, Screen/Overlay base, particles
-  art/      Procedural art: backgrounds, explorer, orb, portal, relics
-  ui/       Theme (design system), icons, buttons/toggles
-  audio/    Procedural synth + SoundPool/MediaPlayer playback, haptics
-  data/     Save system, catalog of characters/orbs/relics/achievements
-app/src/main/assets/levels.txt   All level data (text format, see below)
-```
+- **Glass types.**
+  - Standard: 1 hit.
+  - Reinforced: 3 hits, with visible crack stages.
+  - Crystal: 2 hits, bonus coins.
+  - Neon: pulsing glow.
+  - Armoured: steel bars, 5 hits.
+  - Mystery: safe random reward.
+  - Moving panels that slide between lanes.
+  - Linked multi-panel walls that break as a chain.
+- **Shards and effects.** Pooled, pre-fractured shards fly radially from the impact point and
+  bounce on the road. Impact flashes, cracks, sparks and screen shake. The *reduced effects*
+  setting halves all of this.
+- **Difficulty tiers.** The pace rises smoothly with time:
 
-## Building
+  | Tier | Time | Speed |
+  |---|---|---|
+  | Warm-up | 0–30 s | 1.0x |
+  | Tier 2 | 30–60 s | ~1.1x |
+  | Tier 3 | 60–100 s | ~1.2–1.3x |
+  | Tier 4 | 100–150 s | ~1.35–1.45x |
+  | Tier 5 | 150–210 s | ~1.5–1.65x |
+  | Endurance | 210 s+ | up to 1.9x (cap) |
 
-You need JDK 17+ and the Android SDK (platform 34, build-tools 34).
+  Patterns are timed in seconds, so reaction windows stay fair at every speed. Recovery
+  patterns follow intense ones.
+- **Fairness validator.** A route planner checks every spawned sequence (and the joint with
+  the previous one) against human reaction, timing and lane-change budgets. Unfair patterns are
+  pushed back or replaced. An autopilot uses the same planner, and tests prove it survives
+  5+ minute runs on many seeds.
+- **Scoring.**
+
+  | Event | Points |
+  |---|---|
+  | Distance | 1 per metre |
+  | Standard glass | 25 |
+  | Reinforced glass | 60 |
+  | Perfect jump or slide | 40 |
+  | Near miss | 30 |
+  | 3-combo bonus | +100 |
+  | 5-combo bonus | +250 |
+
+  Glass score is boosted by a combo multiplier. A brief slow-motion moment plays at 3, 5 and 8 breaks.
+- **Power-ups:** Multi-Ball, Shield, Coin Magnet, Slow Motion, Mega Smash.
+- **Upgrades:** Ball Power, Combo Window, Magnet Range, Shield Duration (5 levels each).
+- **Five worlds,** unlocked by best distance: Neon City, Ancient Temple, Frozen Zone,
+  Space Station, Cyberpunk Bridge. Each world has its own sky, scenery, road and glass tint.
+- **Collection.** Five runners and six ball skins in the Ball Workshop.
+- **Missions.** Three optional daily goals, run milestones and lifetime achievements, all with
+  coin rewards.
+- **Shop.** Starting boosts and a free daily gift. Everything is bought with coins earned in game.
+- **Guided tutorial.** It slows time until you perform each gesture, and it can't kill you.
+  You can replay it from Settings or *How to Play*.
+- **Settings.** Music, sound effects, haptics, reduced effects, reduced camera motion, a QA debug
+  overlay (FPS, speed, tier, pattern, lane occupancy, gesture, ball and shard counts), reset
+  progress, and about & privacy.
+- **Procedural audio.** Distinct shatter sounds per glass type, and synthwave music that
+  intensifies from Tier 3. Everything is synthesised on first launch, so the game ships no audio
+  files.
+- **Saving.** Versioned JSON with atomic writes and a backup copy.
+
+## Screenshots
+
+| | | |
+|---|---|---|
+| ![](docs/screenshots/04_tutorial_tap_glass.png) | ![](docs/screenshots/09_run_temple.png) | ![](docs/screenshots/10_run_frozen.png) |
+| ![](docs/screenshots/11_run_space.png) | ![](docs/screenshots/12_run_bridge.png) | ![](docs/screenshots/14_game_over.png) |
+| ![](docs/screenshots/15_results.png) | ![](docs/screenshots/21_world_select.png) | ![](docs/screenshots/24_upgrades.png) |
+
+All screenshots in `docs/screenshots` are rendered by the real drawing code in tests.
+
+## Build
+
+Requirements: JDK 17 and the Android SDK (compile SDK 34). Native Kotlin, no third-party runtime
+libraries.
 
 ```bash
 gradle :app:assembleDebug
 ```
 
-The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. To build a minified
-release APK instead, run `gradle :app:assembleRelease`. It is signed with the debug key
-for now, so swap in your own keystore before publishing.
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Tests
+
+To run the core tests (gestures, difficulty curve, pattern fairness, glass damage, fire-rate caps,
+tutorial completion, long bot survival runs on 10 seeds):
 
 ```bash
 gradle :app:testDebugUnitTest
 ```
 
-`LevelValidationTest` checks every level for these conditions:
-
-- the bounds are valid;
-- every caster sits on floor;
-- the level is not already solved at the start;
-- it is solvable;
-- every star can be reached;
-- each move-limit star is achievable.
-
-The test prints an ASCII report of each level and its solution.
-
-`ScreenshotTest` uses Robolectric native graphics to render every screen and play
-Level 1 from start to finish headlessly. It writes PNGs to `docs/screenshots/`.
+To also render every screen, play the tutorial with simulated touches, and drive bot runs
+through all five worlds:
 
 ```bash
 gradle :app:testDebugUnitTest -Pscreenshots
 ```
 
-## Level format (`levels.txt`)
+## Code map
 
-```
-level W1_L01 | First Light
-tip Drag the light orb to shape the pillar's shadow into a bridge.
-light 2.5 1.0            # starting light position (cells)
-height 3.2               # light height
-bounds 0 0 4 2           # light drag rectangle(s), repeatable
-rule moves 4             # star rules: moves N | time S | allstars
-map
-S#~~~G
-endmap
-caster 1 0 h=1.6 type=pillar            # pillar | block | wall | obelisk
-caster 3 1 h=1 type=block sockets=3,1;4,1;5,1   # a block you can move between sockets
-caster 2 2 h=1.4 type=wall w=2 rotate           # a wall you tap to rotate
-endlevel
-```
-
-Map characters:
-
-| Character | Meaning |
+| Package | Contents |
 |---|---|
-| `#` | floor |
-| `~` | shadow zone (walkable only while in shadow) |
-| `.` | void |
-| `S` | spawn |
-| `G` | goal portal |
-| `*` | star relic on floor |
-| `+` | star relic on a shadow zone |
+| `core` | Pure-Kotlin simulation: tuning, catalogues, gestures, patterns, difficulty director, fairness planner, `RunSim`, `AutoPilot` |
+| `render` | Pseudo-3D camera, world renderer, glass and shard effects, runner art, generated textures |
+| `game` | Run screen (input, HUD, camera director, effects, tutorial prompts), pause and game-over overlays |
+| `screens` | Splash, Home, How to Play, Worlds, Runners, Ball Workshop, Upgrades, Missions, Shop, Settings, Results |
+| `engine`, `ui`, `audio`, `data` | Render loop, widgets, icons, theme, synthesised audio, save system |

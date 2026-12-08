@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.shadowplay"
+    namespace = "com.glassbreaker"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.shadowplay.game"
+        applicationId = "com.glassbreaker.game"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
