@@ -1,0 +1,362 @@
+# Shadow Play — World 1: The Lost Ruins
+#
+# Format (one block per level, ends with "endlevel"):
+#   level <ID> | <Name>
+#   tip <one-line objective / mechanic tip>
+#   height <light height in cells>
+#   light <x> <y>                    start position of the light orb (grid units)
+#   bounds <minX> <minY> <maxX> <maxY>  rectangle the light may be dragged in (a line = rail)
+#   rule moves <n> | rule time <s> | rule allstars   (2nd and 3rd star conditions)
+#   map ... endmap                   terrain rows (y grows downward, x to the right)
+#        #  stone floor      ~  shadow zone (walkable only when shadowed)
+#        .  empty sky        S  spawn       G  goal portal
+#        *  star on floor    +  star on shadow zone
+#   caster <x> <y> h=<height> [type=pillar|block|wall|obelisk] [w=..] [d=..]
+#          [sockets=x,y;x,y...  (movable)] [rotate]
+#
+# Every level is checked by LevelValidationTest (spawn/goal, bounds, solvable, stars reachable).
+
+level W1_L01 | First Light
+tip Drag the light orb to shape the pillar's shadow into a bridge.
+height 3.2
+light -1 3.5
+bounds -1.5 -0.5 -1 3.5
+rule moves 4
+rule time 60
+map
+S##~~~##.
+###~~~##G
+###~~~##.
+endmap
+caster 1 1 h=2.0 type=pillar w=0.8 d=0.8
+endlevel
+
+level W1_L02 | Longer Shadows
+tip The farther the light, the longer the shadow.
+height 3.2
+light -0.5 1.5
+bounds -4 1 -0.5 2
+rule moves 4
+rule time 60
+map
+###~~~~##.
+S##~~~~##G
+###~~~~##.
+endmap
+caster 1 1 h=1.6 type=pillar w=0.8 d=0.8
+endlevel
+
+level W1_L03 | Moonlit Descent
+tip Shadows fall away from the light. Try lighting from above.
+height 3.2
+light 3.5 -1
+bounds -1 -1.5 3.5 -1
+rule moves 4
+rule time 60
+map
+S###
+#..#
+#~~#
+.~~.
+.~~.
+.###
+.#G#
+endmap
+caster 1 0 h=2.0 type=pillar w=0.8 d=0.8
+endlevel
+
+level W1_L04 | Island Hop
+tip One light, two gaps. Cross one, then move the light again.
+height 3.2
+light -2.5 8.5
+bounds -3 5.5 -1 8.5
+bounds -3 8 2.5 8.5
+rule moves 6
+rule time 90
+map
+.#S#.....
+.###.....
+..~......
+..~......
+.###~~~##
+.###~~~##
+.......#G
+endmap
+caster 2 5 h=2.4 type=pillar w=0.8 d=0.8
+endlevel
+
+level W1_L05 | Crooked Path
+tip The landing is off to one side. Angle the shadow.
+height 3.2
+light -3 1
+bounds -3 -2 -1 1
+rule moves 4
+rule time 75
+map
+###~~~~...
+#S#~~~~...
+###~~~~###
+...~~~~#G#
+.......###
+endmap
+caster 1 0 h=2.4 type=pillar w=0.8 d=0.8
+endlevel
+
+level W1_L06 | The Long Reach
+tip Only a perfectly aimed shadow reaches the far ledge.
+height 3.4
+light -0.5 3.5
+bounds -4 -0.5 -0.5 3.5
+rule moves 4
+rule time 75
+map
+#####~~~~~##.
+S####~~~~~##G
+#####~~~~~##.
+endmap
+caster 3 1 h=2.0 type=obelisk w=0.8 d=0.8
+endlevel
+
+level W1_L07 | Push the Stone
+tip Drag the glowing block along its runes to move its shadow.
+height 3.2
+light -1.5 1.5
+bounds -1.5 1.5 -1.5 1.5
+rule moves 4
+rule time 75
+map
+###...###
+S##~~~##G
+###...###
+endmap
+caster 1 2 h=2.0 type=block w=0.8 d=0.8 sockets=1,0;1,1;1,2
+endlevel
+
+level W1_L08 | Stepping Stones
+tip Move the block again once you reach the island.
+height 3.2
+light -2.5 1.5
+bounds -2.5 1 -2 2
+rule moves 7
+rule time 90
+map
+###...###........
+S##~~~###~~~~##G.
+###...###........
+endmap
+caster 1 0 h=1.6 type=block w=0.8 d=0.8 sockets=1,0;1,1;1,2;7,0;7,1;7,2
+endlevel
+
+level W1_L09 | Block and Beam
+tip Blocks and light both shape the path.
+height 3.2
+light -1 -1
+bounds -3 -1 0 0
+rule moves 6
+rule time 90
+map
+S###~~~...
+####~~~...
+###.~~~###
+....~~~#G#
+.......###
+endmap
+caster 2 1 h=2.0 type=block w=0.8 d=0.8 sockets=2,0;2,1;2,2;3,1
+endlevel
+
+level W1_L10 | Twin Pillars
+tip Two pillars, two bridges. Cross one, then light the other.
+height 3.2
+light -1.5 2
+bounds -1.5 -1 -1 4.5
+rule moves 6
+rule time 90
+map
+S##~~~##
+###...##
+......##
+###~~~##
+G##...##
+endmap
+caster 1 0 h=2.0 type=pillar w=0.8 d=0.8
+caster 1 3 h=2.0 type=pillar w=0.8 d=0.8
+endlevel
+
+level W1_L11 | Chosen Shadow
+tip Not every shadow leads somewhere. Pick the right one.
+height 3.2
+light 4.5 -1
+bounds -1 -2 4.5 -1
+rule moves 4
+rule time 90
+map
+S#####.
+#.#.#..
+#~#~#~.
+.~.~.~.
+.~.~.~.
+.#.#.#.
+.#.###.
+.#...#G
+.#####.
+endmap
+caster 1 0 h=2.0 type=pillar w=0.8 d=0.8
+caster 3 0 h=1.6 type=pillar w=0.8 d=0.8
+caster 5 0 h=2.4 type=obelisk w=0.8 d=0.8
+endlevel
+
+level W1_L12 | Relay of Shadows
+tip Cross with one shadow, then light the next.
+height 3.2
+light -1.5 4
+bounds -2 -1 -1 4
+rule moves 6
+rule time 100
+map
+###~~~###......
+S##~~~###......
+###~~~###~~~##G
+.........~~~###
+endmap
+caster 1 1 h=2.0 type=pillar w=0.8 d=0.8
+caster 7 2 h=2.0 type=pillar w=0.8 d=0.8
+endlevel
+
+level W1_L13 | First Star
+tip Stars hide off the main path. Grab them for a perfect score.
+height 3.2
+light -1.5 3.5
+bounds -1.5 -1 -1 3.5
+rule allstars
+rule moves 6
+map
+###~+~...
+S##~~~##.
+###~~~##G
+endmap
+caster 1 0 h=2.0 type=pillar w=0.8 d=0.8
+endlevel
+
+level W1_L14 | Starlit Detour
+tip Detours can glitter. Is the star worth the extra moves?
+height 3.2
+light -0.5 1.5
+bounds -4 -1 -0.5 4
+rule allstars
+rule time 100
+map
+.....~~+.
+###~~~~##
+S##~~~~#G
+###~~~~##
+endmap
+caster 1 2 h=2.0 type=pillar w=0.8 d=0.8
+endlevel
+
+level W1_L15 | Star Garden
+tip Three stars, three pillars. Plan your route.
+height 3.2
+light 0 -1
+bounds 0 -1.5 6 -1
+rule allstars
+rule moves 9
+map
+.#.#.#.
+S#####*
+.~.~.~.
+.~.+.~.
+.~.~.~.
+*#####.
+...G...
+endmap
+caster 1 0 h=2.0 type=pillar w=0.8 d=0.8
+caster 3 0 h=2.0 type=pillar w=0.8 d=0.8
+caster 5 0 h=2.0 type=pillar w=0.8 d=0.8
+endlevel
+
+level W1_L16 | Turning Walls
+tip Tap the wall to turn it. A wide wall casts a wide shadow.
+height 3.2
+light -1.5 1.5
+bounds -1.5 1 -1.5 2
+rule moves 4
+rule time 75
+map
+###...###
+S##~~~##G
+###...###
+endmap
+caster 1 1 h=2.0 type=wall w=0.95 d=0.25 rotate
+endlevel
+
+level W1_L17 | Narrow Rail
+tip The light is bound to a rail. Turn the wall to match it.
+height 3.2
+light 0 8
+bounds 0 8 2.5 8
+rule moves 5
+rule time 90
+map
+.#G#.
+.###.
+.~~~.
+.~~~.
+.###.
+.###.
+S###.
+endmap
+caster 2 5 h=2.0 type=wall w=0.25 d=0.95 rotate
+endlevel
+
+level W1_L18 | Wall Garden
+tip Two walls, one rail. Turn them in the right order.
+height 3.2
+light -1.5 4
+bounds -1.5 0 -1.5 4
+rule moves 8
+rule time 120
+map
+###~~~###......
+S##~~~####.....
+###...####~~~##
+.......###~~~#G
+endmap
+caster 1 1 h=2.0 type=wall w=0.95 d=0.25 rotate
+caster 6 2 h=2.0 type=wall w=0.95 d=0.25 rotate
+endlevel
+
+level W1_L19 | Ruins Gate
+tip Everything you've learned: light, blocks and walls.
+height 3.2
+light -1.5 4
+bounds -1.5 1 -1.5 4
+rule allstars
+rule moves 10
+map
+S##~~~###......
+###~+~####.....
+###~~~##~~~##..
+........~~~#*#G
+endmap
+caster 1 0 h=2.0 type=block w=0.8 d=0.8 sockets=1,0;1,1;1,2
+caster 6 2 h=2.0 type=wall w=0.95 d=0.25 rotate
+endlevel
+
+level W1_L20 | Heart of the Ruins
+tip The final ruin. Shape every shadow to reach the heart.
+height 3.4
+light -2 5
+bounds -2.5 0 -1.5 5
+rule allstars
+rule moves 12
+map
+###~~~###.......
+S##~+~###.......
+###~~~###.......
+......####~~~##.
+......#*##~+~##.
+..........~~~#G#
+endmap
+caster 1 0 h=2.0 type=block w=0.8 d=0.8 sockets=1,0;1,1;1,2
+caster 6 3 h=2.0 type=wall w=0.95 d=0.25 rotate
+endlevel

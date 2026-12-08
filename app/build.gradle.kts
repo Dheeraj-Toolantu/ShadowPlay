@@ -1,0 +1,59 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.shadowplay"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.shadowplay.game"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Signed with the debug key so the release APK installs for testing.
+            // Replace with a real keystore before publishing.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+}
+
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "3g"
+    systemProperty("screenshots.dir", rootProject.file("docs/screenshots").absolutePath)
+    // Screenshot rendering is slow; run it only when asked: ./gradlew testDebugUnitTest -Pscreenshots
+    if (!project.hasProperty("screenshots")) exclude("**/ScreenshotTest*")
+    // Optional: use a pre-downloaded Robolectric android-all jar (-ProbolectricDir=/path).
+    project.findProperty("robolectricDir")?.let {
+        systemProperty("robolectric.offline", "true")
+        systemProperty("robolectric.dependency.dir", it.toString())
+        systemProperty("robolectric.nativeruntime.fontdir", "$it/fonts/")
+    }
+    testLogging {
+        showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}

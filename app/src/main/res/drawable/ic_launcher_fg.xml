@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- shadow bridge -->
+    <path android:fillColor="#3A2580" android:pathData="M30,70 L54,58 L84,72 L60,84 Z" />
+    <path android:strokeColor="#B07CFF" android:strokeWidth="1.6" android:fillColor="#00000000"
+        android:pathData="M30,70 L54,58 L84,72 L60,84 Z" />
+    <!-- stone pillar -->
+    <path android:fillColor="#8A7FA8" android:pathData="M40,48 L48,44 L56,48 L48,52 Z" />
+    <path android:fillColor="#5A4E7C" android:pathData="M40,48 L48,52 L48,70 L40,66 Z" />
+    <path android:fillColor="#3E3460" android:pathData="M56,48 L48,52 L48,70 L56,66 Z" />
+    <!-- light orb glow -->
+    <path android:fillColor="#55FFD64D" android:pathData="M72,38 m-14,0 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0" />
+    <path android:fillColor="#FFD64D" android:pathData="M72,38 m-8,0 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
+    <path android:fillColor="#FFFBE8" android:pathData="M70,36 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+</vector>
