@@ -948,11 +948,6 @@ class WorldRenderer {
             c.drawPath(d.path, d.fill)
         }
         if (z > cam.z + cam.near) truckFront(c, x, z, a, red)
-        // side-swipe hint floating over the cab
-        val hz = max(z + 0.6f, cam.z + cam.near + 0.2f)
-        val hs = cam.scale(hz)
-        Icons.draw(c, Icon.LEFT, cam.sx(x - 0.6f, hz), cam.sy(4.1f, hz), hs * 0.75f, Theme.withAlpha(0xDDFFFFFF.toInt(), a))
-        Icons.draw(c, Icon.RIGHT, cam.sx(x + 0.6f, hz), cam.sy(4.1f, hz), hs * 0.75f, Theme.withAlpha(0xDDFFFFFF.toInt(), a))
     }
 
     /** Cab face at depth [z]: windscreen, roof lights, grille, headlights, bumper, plate and mirrors. */
