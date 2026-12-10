@@ -31,7 +31,7 @@ object Textures {
     private var coinFrames: List<Bitmap>? = null
     private val balls = HashMap<String, Bitmap>()
     private var glowBmp: Bitmap? = null
-    private val tints = HashMap<Int, PorterDuffColorFilter>()
+    private val tints = android.util.SparseArray<PorterDuffColorFilter>() // int keys: no boxing per glow
     val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
     fun clear() { backdrops.clear() }
@@ -45,7 +45,8 @@ object Textures {
         glowBmp = b
     }
 
-    fun tint(color: Int): PorterDuffColorFilter = tints.getOrPut(color) { PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) }
+    fun tint(color: Int): PorterDuffColorFilter =
+        tints.get(color) ?: PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN).also { tints.put(color, it) }
 
     /** Draws a tinted soft glow centred at (x, y). */
     fun drawGlow(c: Canvas, x: Float, y: Float, radius: Float, color: Int, alpha: Float) {
@@ -209,13 +210,17 @@ object Textures {
     /** Sky, celestial body and distant silhouettes for a world; wider than the screen for parallax. */
     fun backdrop(w: WorldDef, width: Float, horizon: Float, px: Float): Bitmap {
         val key = "${w.id}_${width.toInt()}_${horizon.toInt()}_${(px * 10).toInt()}"
-        return backdrops.getOrPut(key) {
+        return backdrops[key] ?: run {
+            // Only a handful of backdrops are live at once (current world, menu previews); drop
+            // stale ones so a long session never piles up full-width bitmaps.
+            if (backdrops.size >= 8) backdrops.clear()
             val bw = width + 160f
             val bh = horizon + 60f
             val b = Bitmap.createBitmap((bw * px).toInt().coerceAtLeast(1), (bh * px).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
             val c = Canvas(b)
             c.scale(px, px)
             paintBackdrop(c, w, bw, bh, horizon)
+            backdrops[key] = b
             b
         }
     }

@@ -277,7 +277,12 @@ class RunSim(val cfg: RunConfig) {
         balls.add(Ball(hx, hy, hz, target, damage * dmgMul, hx, hy, hz, 0.5f + (target.z - s) * 0.012f))
     }
 
-    fun pendingDamage(o: Obstacle) = balls.filter { it.alive && !it.hit && it.target === o }.sumOf { it.damage.toDouble() }.toFloat()
+    fun pendingDamage(o: Obstacle): Float {
+        // called per glass panel every frame (draw + targeting): plain loop, no temporary lists
+        var sum = 0f
+        for (i in balls.indices) { val b = balls[i]; if (b.alive && !b.hit && b.target === o) sum += b.damage }
+        return sum
+    }
 
     fun canFire() = fireCooldown <= 0f && balls.count { it.alive } < Tuning.MAX_BALLS
 
