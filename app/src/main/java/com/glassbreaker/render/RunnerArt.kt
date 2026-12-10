@@ -13,7 +13,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sin
 
-enum class Pose { RUN, JUMP, SLIDE, CRASH, IDLE, CHEER }
+enum class Pose { RUN, JUMP, SLIDE, CRASH, IDLE, CHEER, THROW }
 
 /**
  * Procedural runner art. Drawn in a local frame where 1 unit = 1 metre, origin at the feet,
@@ -366,15 +366,12 @@ object RunnerArt {
         // left arm: fist on the hip, or punching the air when cheering
         if (cheer) arm(-0.29f, 1.28f, -0.44f, 1.52f, -0.48f, 1.76f, d, false)
         else arm(-0.29f, 1.28f, -0.46f, 1.02f, -0.27f, 0.88f, d, false)
-        // right arm holds the ball up on the launcher gauntlet
-        val lift = if (cheer) 0.3f else 0f
-        arm(0.29f, 1.28f, 0.44f, 1.04f, 0.42f, 1.18f + lift, d, true)
-        val bx = 0.42f
-        val by = 1.36f + lift
-        Theme.glow(c, bx, by, 0.24f, d.accent, 0.35f)
-        f.shader = RadialGradient(bx - 0.03f, by + 0.04f, 0.13f, intArrayOf(0xFFFFFFFF.toInt(), ballLight, ballDark), floatArrayOf(0f, 0.3f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(bx, by, 0.095f, f)
-        f.shader = null
+        if (pose == Pose.THROW) {
+            // throwing arm flung out towards the upper right; the ball has already left the hand
+            arm(0.29f, 1.3f, 0.52f, 1.42f, 0.74f, 1.62f, d, true)
+            f.shader = null
+            f.color = d.skin; c.drawCircle(0.79f, 1.67f, 0.06f, f)
+        } else throwFree(c, d, cheer, ballLight, ballDark)
         // head
         f.color = dark(d.skin, 0.12f)
         c.drawCircle(0f, 1.44f, 0.075f, f)
@@ -397,6 +394,18 @@ object RunnerArt {
         hairFront(d, hy)
         if (alpha < 1f) c.restore()
         c.restore()
+    }
+
+    /** Right arm holding the ball up on the launcher gauntlet. */
+    private fun throwFree(c: Canvas, d: CharacterDef, cheer: Boolean, ballLight: Int, ballDark: Int) {
+        val lift = if (cheer) 0.3f else 0f
+        arm(0.29f, 1.28f, 0.44f, 1.04f, 0.42f, 1.18f + lift, d, true)
+        val bx = 0.42f
+        val by = 1.36f + lift
+        Theme.glow(c, bx, by, 0.24f, d.accent, 0.35f)
+        f.shader = RadialGradient(bx - 0.03f, by + 0.04f, 0.13f, intArrayOf(0xFFFFFFFF.toInt(), ballLight, ballDark), floatArrayOf(0f, 0.3f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(bx, by, 0.095f, f)
+        f.shader = null
     }
 
     /** Wraparound sunglasses with a reflection and a glint that sweeps across every few seconds. */
