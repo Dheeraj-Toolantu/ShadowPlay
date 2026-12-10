@@ -677,13 +677,11 @@ class SettingsScreen : PageScreen("SETTINGS") {
         Toggle("QA debug overlay", Icon.BUG, p.debug) { p.debug = it; apply() }.apply { sub = "Speed, tier, pattern, lanes, FPS" },
     )
     private val tutorialB = Button("REPLAY TUTORIAL", Icon.BOOK, ButtonStyle.SECONDARY) { Game.go(RunScreen(tutorial = true)) }
-    private val aboutB = Button("ABOUT & PRIVACY", Icon.INFO, ButtonStyle.SECONDARY) {
-        overlays.add(InfoOverlay("ABOUT", listOf(
-            "Glass Breaker — a neon endless runner. Smash glass, dodge traffic and chase combos.",
-            "Privacy: the game works fully offline. No account, no ads, no tracking and no data leaves your device. Progress is stored only on this phone.",
-            "No real-money purchases: everything is earned by playing.",
-            "Version 1.0",
-        )))
+    private val aboutB = Button("PRIVACY POLICY", Icon.INFO, ButtonStyle.SECONDARY) {
+        overlays.add(InfoOverlay("PRIVACY POLICY", com.glassbreaker.data.Legal.summary + "Glass Breaker v1.0 · No real-money purchases.",
+            link = "FULL POLICY" to {
+                if (!com.glassbreaker.data.Legal.openPolicy()) toast("Open ${com.glassbreaker.data.Legal.POLICY_URL}", Theme.ALERT)
+            }, textSize = 22f))
     }
     private val resetB = Button("RESET PROGRESS", Icon.TRASH, ButtonStyle.GHOST) {
         overlays.add(ConfirmOverlay("RESET?", "This erases coins, unlocks, upgrades and records on this device.", "RESET") {

@@ -28,7 +28,9 @@ Never commit the `.jks` file. `.gitignore` already blocks `*.jks` and `keystore.
 
 ## Step 2: Host the privacy policy
 
-1. In `docs/privacy-policy.html`, replace `[DEVELOPER NAME]` and `[CONTACT EMAIL]` with your details, then commit.
+1. Replace `[DEVELOPER NAME]` and `[CONTACT EMAIL]` with your details in **both** `docs/privacy-policy.html` and
+   `app/src/main/java/com/glassbreaker/data/Legal.kt` (the in-app copy), then commit. The name must match the developer
+   name on your Play listing.
 2. On GitHub: **Settings → Pages → Build and deployment → Deploy from a branch**. Choose the default branch and the `/docs` folder, then save.
 3. After a minute the policy is live at
    `https://dheeraj-toolantu.github.io/ShadowPlay/privacy-policy.html`. Open it in a browser to check.

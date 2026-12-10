@@ -140,13 +140,27 @@ class ConfirmOverlay(private val title: String, private val message: String, yes
     }
 }
 
-/** Scrollless text sheet (About & privacy). */
-class InfoOverlay(private val title: String, private val body: List<String>) : Overlay() {
+/** Scrollless text sheet (About & privacy). An optional [link] adds a second button beside OK. */
+class InfoOverlay(
+    private val title: String,
+    private val body: List<String>,
+    link: Pair<String, () -> Unit>? = null,
+    private val textSize: Float = 25f,
+) : Overlay() {
     private val okB = Button("OK", null, ButtonStyle.PRIMARY) { close() }
+    private val linkB = link?.let { (label, action) -> Button(label, Icon.BOOK, ButtonStyle.SECONDARY) { action() } }
     private val top get() = Game.top + 120f
     private val bottom get() = Game.bottom - 120f
 
-    init { okB.set(Game.W / 2 - 150f, bottom - 130f, 300f, 92f); widgets.add(okB) }
+    init {
+        if (linkB != null) {
+            okB.set(Game.W / 2 + 10f, bottom - 130f, 230f, 92f)
+            linkB.set(Game.W / 2 - 250f, bottom - 130f, 240f, 92f)
+            linkB.textSize = 24f
+            widgets.add(linkB)
+        } else okB.set(Game.W / 2 - 150f, bottom - 130f, 300f, 92f)
+        widgets.add(okB)
+    }
 
     override fun draw(c: Canvas) {
         val s = popScale()
@@ -155,7 +169,7 @@ class InfoOverlay(private val title: String, private val body: List<String>) : O
         Theme.drawPunch(c, title, Game.W / 2, top + 90f, 54f, 0xFFFFFFFF.toInt(), 0xFF8FE9FF.toInt(), glow = Theme.CYAN, alpha = anim)
         var y = top + 160f
         for (p in body) {
-            y = Theme.drawWrapped(c, p, Game.W / 2, y, 25f, Game.W - 170f, Theme.TEXT, Theme.Font.BODY, alpha = anim) + 18f
+            y = Theme.drawWrapped(c, p, Game.W / 2, y, textSize, Game.W - 170f, Theme.TEXT, Theme.Font.BODY, alpha = anim) + 16f
         }
         drawWidgets(c, anim)
         c.restore()

@@ -7,6 +7,18 @@ Play Console → **Policy and programs → App content**. These answers match wh
 URL of `docs/privacy-policy.html` once it's hosted (see README step 2), for example
 `https://dheeraj-toolantu.github.io/ShadowPlay/privacy-policy.html`.
 
+Checklist against Google Play's [User Data policy](https://support.google.com/googleplay/android-developer/answer/10144311):
+
+- [x] Titled "Privacy Policy", and names the app (Glass Breaker, `com.glassbreaker.game`).
+- [ ] Names the developer shown on the Play listing, with a privacy contact email (fill the placeholders).
+- [x] Lists the data the app accesses, collects, uses and shares (none), and says no third parties receive data.
+- [x] Explains secure handling (no data leaves the device; app-private storage).
+- [x] States the retention and deletion policy (nothing retained; Reset progress or uninstall deletes it).
+- [x] Hosted as a public, non-geofenced HTML page (not a PDF) that players can't edit: GitHub Pages.
+- [x] Also available inside the app: **Settings → Privacy Policy**, with a **Full policy** button that opens the URL.
+- [x] Matches the Data safety answers below (no data collected or shared).
+- [x] No accounts, so the account-deletion requirement doesn't apply.
+
 ## App access
 
 **All functionality is available without special access.** There's no login.
