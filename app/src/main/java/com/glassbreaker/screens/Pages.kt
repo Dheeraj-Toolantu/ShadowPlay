@@ -17,6 +17,7 @@ import com.glassbreaker.engine.easeOutBack
 import com.glassbreaker.game.ConfirmOverlay
 import com.glassbreaker.game.InfoOverlay
 import com.glassbreaker.game.RunScreen
+import com.glassbreaker.render.MiniArt
 import com.glassbreaker.render.Pose
 import com.glassbreaker.render.RunnerArt
 import com.glassbreaker.render.Textures
@@ -113,79 +114,155 @@ class HowToScreen : PageScreen("HOW TO PLAY") {
             Triple("Swipe Left / Right", "to CHANGE LANE", 3),
             Triple("Tap on Glass", "to SHOOT & BREAK", 0),
         )
+        val hero = Catalog.character(Game.profile.character)
         val avail = Game.bottom - 180f - contentTop
         val featH = 150f
         val ch = min(170f, (avail - 2 * featH - 70f) / 4f - 18f)
         for ((i, cd) in cards.withIndex()) {
             val y = contentTop + i * (ch + 18f)
             Theme.panel(c, 36f, y, Game.W - 36f, y + ch, 22f, border = if (i == 3) Theme.ORANGE else Theme.BORDER)
-            // square thumbnail
+            // illustrated scene thumbnail
             val ts = ch - 20f
-            Theme.gradientRect(c, 46f, y + 10f, 46f + ts, y + 10f + ts, 16f, 0xFF2A1660.toInt(), 0xFF0A0828.toInt())
-            illustration(c, cd.third, 46f + ts / 2, y + 10f + ts / 2, ts * 0.44f)
-            val tx = 46f + ts + 28f
-            Theme.drawText(c, cd.first, tx, y + ch * 0.44f, 36f, Theme.TEXT, Theme.Font.TITLE, Paint.Align.LEFT)
+            val tw = ts * 1.5f
+            thumb.set(46f, y + 10f, 46f + tw, y + 10f + ts)
+            c.save()
+            clip.reset(); clip.addRoundRect(thumb, 16f, 16f, android.graphics.Path.Direction.CW)
+            c.clipPath(clip)
+            gesture(c, cd.third, thumb.left, thumb.top, thumb.right, thumb.bottom, hero)
+            c.restore()
+            Theme.stroke.shader = null; Theme.stroke.strokeWidth = 2f; Theme.stroke.color = 0x66FFFFFF
+            c.drawRoundRect(thumb, 16f, 16f, Theme.stroke)
+            val tx = thumb.right + 24f
+            Theme.drawText(c, cd.first, tx, y + ch * 0.44f, 34f, Theme.TEXT, Theme.Font.TITLE, Paint.Align.LEFT)
             val kw = cd.second.removePrefix("to ")
             val pre = "to "
-            Theme.drawText(c, pre, tx, y + ch * 0.78f, 32f, Theme.TEXT_DIM, Theme.Font.HEAD, Paint.Align.LEFT)
-            Theme.drawText(c, kw, tx + Theme.textWidth(pre, 32f, Theme.Font.HEAD), y + ch * 0.78f, 36f, Theme.GOLD, Theme.Font.TITLE, Paint.Align.LEFT, outline = 0x66000000, outlineW = 3f)
+            Theme.drawText(c, pre, tx, y + ch * 0.78f, 30f, Theme.TEXT_DIM, Theme.Font.HEAD, Paint.Align.LEFT)
+            Theme.drawText(c, kw, tx + Theme.textWidth(pre, 30f, Theme.Font.HEAD), y + ch * 0.78f, 34f, Theme.GOLD, Theme.Font.TITLE, Paint.Align.LEFT, outline = 0x66000000, outlineW = 3f)
         }
-        // feature cards
+        // feature tiles, each a small scene drawn with the game's own art
         val fy = contentTop + 4 * (ch + 18f) + 20f
         Theme.drawText(c, "WHAT YOU'LL MEET", Game.W / 2, fy + 8f, 26f, Theme.TEXT_DIM, Theme.Font.HEAD)
-        val feats = listOf(
-            "Glass Break" to Icon.GLASS, "Slow-Mo Combo" to Icon.HOURGLASS, "Jump Vehicles" to Icon.UP, "Slide Barriers" to Icon.DOWN,
-            "Damaged Road" to Icon.ROAD, "Collect Coins" to Icon.COIN, "Power-Ups" to Icon.BOLT, "Boss Glass" to Icon.CROWN,
-        )
         val cols = intArrayOf(Theme.CYAN, Theme.ORANGE, Theme.SUCCESS, 0xFFFF4A5A.toInt(), 0xFFFF7A1A.toInt(), Theme.GOLD, 0xFFB46BFF.toInt(), 0xFFFF4AE0.toInt())
         val fw = (Game.W - 72f - 3 * 10f) / 4
-        for ((i, f) in feats.withIndex()) {
+        for ((i, name) in FEATURES.withIndex()) {
             val x = 36f + (i % 4) * (fw + 10f)
             val y = fy + 26f + (i / 4) * (featH + 10f)
             Theme.panel(c, x, y, x + fw, y + featH, 18f, border = Theme.withAlpha(cols[i], 0.8f))
-            Textures.drawGlow(c, x + fw / 2, y + featH * 0.4f, fw * 0.4f, cols[i], 0.3f)
-            Icons.draw(c, f.second, x + fw / 2, y + featH * 0.4f, 58f, cols[i])
-            Theme.drawText(c, f.first, x + fw / 2, y + featH - 20f, 17f, Theme.TEXT, Theme.Font.BODY_BOLD)
+            thumb.set(x + 7f, y + 7f, x + fw - 7f, y + featH - 36f)
+            c.save()
+            clip.reset(); clip.addRoundRect(thumb, 12f, 12f, android.graphics.Path.Direction.CW)
+            c.clipPath(clip)
+            Theme.gradientRect(c, thumb.left, thumb.top, thumb.right, thumb.bottom, 12f, 0xFF2A1660.toInt(), 0xFF0A0828.toInt())
+            feature(c, i, thumb.left, thumb.top, thumb.right, thumb.bottom, hero, cols[i])
+            c.restore()
+            Theme.drawText(c, name, x + fw / 2, y + featH - 12f, 17f, Theme.TEXT, Theme.Font.BODY_BOLD)
         }
     }
 
-    private fun illustration(c: Canvas, kind: Int, cx: Float, cy: Float, r: Float) {
-        Theme.fill.shader = null
-        Theme.fill.color = 0xFF0A1030.toInt()
-        c.drawCircle(cx, cy, r, Theme.fill)
-        Textures.drawGlow(c, cx, cy, r * 1.2f, if (kind == 0) Theme.ORANGE else Theme.CYAN, 0.35f)
-        val ph = (t * 0.9f) % 1f
+    private val thumb = RectF()
+    private val clip = android.graphics.Path()
+
+    /** Gesture card scene: the runner on a street doing the move, with the swipe or tap drawn over it. */
+    private fun gesture(c: Canvas, kind: Int, l: Float, tp: Float, rt: Float, b: Float, hero: com.glassbreaker.core.CharacterDef) {
+        val w = rt - l; val h = b - tp; val cx = (l + rt) / 2
+        val hz = MiniArt.street(c, l, tp, rt, b)
+        val ph = (t * 0.7f) % 1f
+        val k = com.glassbreaker.engine.easeInOut(ph)
+        val u = h * 0.36f
+        val feet = b - h * 0.05f
+        val run = t * 9f
         when (kind) {
-            0 -> {
-                // glass pane with impact
-                val pr = RectF(cx - r * 0.5f, cy - r * 0.6f, cx + r * 0.5f, cy + r * 0.6f)
-                Theme.gradientRect(c, pr.left, pr.top, pr.right, pr.bottom, 6f, 0xAA9AF4FF.toInt(), 0x5529B8FF)
-                Theme.stroke.shader = null; Theme.stroke.strokeWidth = 2f; Theme.stroke.color = 0xFFFFFFFF.toInt()
-                c.drawRect(pr, Theme.stroke)
-                if (ph > 0.35f) for (q in 0 until 6) {
-                    val a = q * 1.05f
-                    c.drawLine(cx, cy, cx + kotlin.math.cos(a) * r * 0.45f, cy + sin(a) * r * 0.5f, Theme.stroke)
-                }
-                Theme.stroke.color = Theme.withAlpha(Theme.ORANGE, 1f - ph)
-                Theme.stroke.strokeWidth = 4f
-                c.drawCircle(cx, cy, r * 0.2f + ph * r * 0.5f, Theme.stroke)
-                Icons.draw(c, Icon.TAP, cx + r * 0.3f, cy + r * 0.45f, r * 0.7f, 0xFFFFFFFF.toInt())
+            1 -> { // jump over a car
+                val cy = hz + (b - hz) * 0.62f
+                MiniArt.car(c, cx, cy, w * 0.3f * MiniArt.depth(cy, hz, b) * 1.3f, 0xFF2A8AFF.toInt())
+                val lift = sin(Math.PI.toFloat() * ph) * h * 0.42f
+                RunnerArt.drawBack(c, cx, feet - lift, u, hero, Pose.JUMP, run, ph, 0f, 0f)
+                MiniArt.swipe(c, rt - w * 0.14f, b - h * 0.18f, 0f, -1f, h * 0.55f, k)
             }
-            else -> {
-                val (dx, dy) = when (kind) { 1 -> 0f to -1f; 2 -> 0f to 1f; else -> 1f to 0f }
-                val k = com.glassbreaker.engine.easeInOut(ph)
-                Theme.stroke.shader = null
-                Theme.stroke.strokeWidth = 8f
-                Theme.stroke.color = Theme.withAlpha(Theme.CYAN, 0.8f * (1f - ph))
-                val sx = cx - dx * r * 0.55f; val sy = cy - dy * r * 0.55f
-                c.drawLine(sx, sy, sx + dx * r * 1.1f * k, sy + dy * r * 1.1f * k, Theme.stroke)
-                if (kind == 3) {
-                    Icons.draw(c, Icon.LEFT, cx - r * 0.55f, cy - r * 0.5f, r * 0.45f, Theme.CYAN)
-                    Icons.draw(c, Icon.RIGHT, cx + r * 0.55f, cy - r * 0.5f, r * 0.45f, Theme.CYAN)
-                } else Icons.draw(c, if (kind == 1) Icon.UP else Icon.DOWN, cx, cy - dy * r * 0.62f, r * 0.45f, Theme.CYAN)
-                Icons.draw(c, Icon.TAP, sx + dx * r * 1.1f * k, sy + dy * r * 1.1f * k + r * 0.2f, r * 0.7f, 0xFFFFFFFF.toInt())
+            2 -> { // slide under a barricade
+                val by = hz + (b - hz) * 0.5f
+                val q = MiniArt.depth(by, hz, b)
+                MiniArt.barricade(c, cx - w * 0.26f * q, by - h * 0.32f * q, cx + w * 0.26f * q, h * 0.09f * q, by)
+                RunnerArt.drawBack(c, cx, feet, u, hero, Pose.SLIDE, run, 0.5f, 0f, 0f)
+                MiniArt.swipe(c, rt - w * 0.14f, tp + h * 0.3f, 0f, 1f, h * 0.5f, k)
+            }
+            3 -> { // lane change around a truck
+                val ty = hz + (b - hz) * 0.42f
+                MiniArt.truck(c, cx, ty, w * 0.27f * MiniArt.depth(ty, hz, b) * 1.4f)
+                val m = (t * 0.45f) % 1f
+                val go = if (m < 0.5f) com.glassbreaker.engine.easeInOut((m * 2.5f).coerceAtMost(1f)) else 1f - com.glassbreaker.engine.easeInOut(((m - 0.5f) * 2.5f).coerceAtMost(1f))
+                val rx = MiniArt.laneX(go, cx, w, feet, hz, b)
+                RunnerArt.drawBack(c, rx, feet, u, hero, Pose.RUN, run, 0f, 0f, if (m < 0.5f) -(1f - go) else go * 0.6f)
+                MiniArt.swipe(c, l + w * 0.12f, tp + h * 0.2f, 1f, 0f, w * 0.34f, k)
+            }
+            else -> { // tap the glass and the ball smashes it
+                val pl = cx - w * 0.2f; val pr = cx + w * 0.2f
+                val pt = tp + h * 0.12f; val pb = tp + h * 0.62f
+                val hit = 0.4f
+                val crack = ((ph - hit) / 0.25f).coerceIn(0f, 1f)
+                MiniArt.glass(c, pl, pt, pr, pb, crack)
+                val ix = pl + (pr - pl) * 0.55f; val iy = pt + (pb - pt) * 0.45f
+                if (ph < hit) {
+                    val bk = ph / hit
+                    val bx = cx + u * 0.4f + (ix - cx - u * 0.4f) * bk
+                    val by = feet - u * 1.4f + (iy - feet + u * 1.4f) * bk
+                    Textures.drawGlow(c, bx, by, u * 0.35f, Theme.ORANGE, 0.7f)
+                    Theme.fill.shader = null; Theme.fill.color = 0xFFE9EEF7.toInt()
+                    c.drawCircle(bx, by, u * 0.1f * (1.1f - bk * 0.5f), Theme.fill)
+                }
+                RunnerArt.drawBack(c, cx, feet, u, hero, Pose.RUN, run, 0f, if (ph < hit) 1f - ph / hit else 0f, 0f)
+                MiniArt.tapRing(c, ix, iy, h * 0.18f, ph)
+                Icons.draw(c, Icon.TAP, ix + w * 0.06f, iy + h * 0.16f, h * 0.32f, 0xFFFFFFFF.toInt())
             }
         }
+    }
+
+    /** Feature tile scene. */
+    private fun feature(c: Canvas, i: Int, l: Float, tp: Float, rt: Float, b: Float, hero: com.glassbreaker.core.CharacterDef, @Suppress("UNUSED_PARAMETER") col: Int) {
+        val w = rt - l; val h = b - tp; val cx = (l + rt) / 2; val cy = (tp + b) / 2
+        val ph = (t * 0.6f + i * 0.13f) % 1f
+        when (i) {
+            0 -> MiniArt.glass(c, cx - w * 0.28f, tp + h * 0.1f, cx + w * 0.28f, b - h * 0.1f, ((ph - 0.2f) / 0.3f).coerceIn(0f, 1f))
+            1 -> { // red combo ribbon with the multiplier
+                Icons.draw(c, Icon.HOURGLASS, l + w * 0.2f, tp + h * 0.28f, h * 0.36f, Theme.ORANGE)
+                clip2.reset()
+                clip2.moveTo(l, cy + h * 0.05f); clip2.lineTo(rt, cy - h * 0.12f); clip2.lineTo(rt, cy + h * 0.22f); clip2.lineTo(l, cy + h * 0.36f); clip2.close()
+                Theme.fill.shader = null; Theme.fill.color = 0xFFE8102A.toInt()
+                c.drawPath(clip2, Theme.fill)
+                Theme.drawPunch(c, "x6", cx + w * 0.1f, cy + h * 0.2f, h * 0.48f * (1f + 0.08f * sin(t * 6f)), 0xFFFFF4B0.toInt(), 0xFFFFA000.toInt(), glow = Theme.ORANGE)
+            }
+            2 -> { // runner arcing over a car
+                MiniArt.car(c, cx, b - h * 0.06f, w * 0.55f, 0xFFE83A5A.toInt())
+                val lift = sin(Math.PI.toFloat() * ph) * h * 0.25f
+                RunnerArt.drawBack(c, cx, b - h * 0.5f - lift, h * 0.24f, hero, Pose.JUMP, t * 9f, ph, 0f, 0f)
+            }
+            3 -> { // sliding under the barricade
+                MiniArt.barricade(c, l + w * 0.12f, tp + h * 0.22f, rt - w * 0.12f, h * 0.14f, b - h * 0.2f)
+                RunnerArt.drawBack(c, cx, b - h * 0.04f, h * 0.34f, hero, Pose.SLIDE, 0f, 0.5f, 0f, 0f)
+            }
+            4 -> MiniArt.lavaRoad(c, l + w * 0.08f, tp + h * 0.14f, rt - w * 0.08f, b - h * 0.14f, t)
+            5 -> for (q in 0 until 3) {
+                val a = q - 1f
+                Theme.coin(c, cx + a * w * 0.27f, cy - (1f - a * a) * h * 0.12f + sin(t * 4f + q) * h * 0.05f + h * 0.05f, h * 0.17f)
+            }
+            6 -> {
+                MiniArt.orb(c, cx - w * 0.28f, cy + h * 0.08f, h * 0.17f, 0xFFFF3B5C.toInt(), Icon.MAGNET)
+                MiniArt.orb(c, cx, cy - h * 0.1f, h * 0.19f, 0xFF29E6FF.toInt(), Icon.SHIELD)
+                MiniArt.orb(c, cx + w * 0.28f, cy + h * 0.08f, h * 0.17f, 0xFFFFC531.toInt(), Icon.BOLT)
+            }
+            else -> { // boss glass with crown and health bar
+                MiniArt.glass(c, cx - w * 0.3f, tp + h * 0.24f, cx + w * 0.3f, b - h * 0.06f, ((ph - 0.5f) / 0.4f).coerceIn(0f, 0.6f), boss = true)
+                Theme.progressBar(c, cx - w * 0.3f, tp + h * 0.1f, w * 0.6f, h * 0.07f, 1f - ((ph - 0.5f) / 0.5f).coerceIn(0f, 0.6f), 0xFFFF4AE0.toInt())
+                Icons.draw(c, Icon.CROWN, cx, tp + h * 0.48f, h * 0.3f, Theme.GOLD)
+            }
+        }
+        if (i == 0) Icons.draw(c, Icon.TAP, cx + w * 0.18f, b - h * 0.22f, h * 0.3f, 0xFFFFFFFF.toInt())
+    }
+
+    private val clip2 = android.graphics.Path()
+
+    private companion object {
+        val FEATURES = listOf("Glass Break", "Slow-Mo Combo", "Jump Vehicles", "Slide Barriers", "Damaged Road", "Collect Coins", "Power-Ups", "Boss Glass")
     }
 }
 
