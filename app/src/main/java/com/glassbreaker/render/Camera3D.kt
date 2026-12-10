@@ -3,11 +3,9 @@ package com.glassbreaker.render
 import kotlin.math.min
 
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import com.glassbreaker.ui.Theme
 
 /**
@@ -79,25 +77,30 @@ class Draw3D(val cam: Camera3D) {
         // side facing the camera axis
         if (x1 < cam.x) {
             quad(x1, y0, zf, x1, y1, zf, x1, y1, z1, x1, y0, z1)
-            fill.shader = if (sideDark != null) LinearGradient(cam.sx(x1, zf), 0f, cam.sx(x1, z1), 0f, Theme.withAlpha(side, alpha), Theme.withAlpha(sideDark, alpha), Shader.TileMode.CLAMP) else null
-            fill.color = Theme.withAlpha(side, alpha)
+            sideFill(sideDark, cam.sx(x1, zf), cam.sx(x1, z1), side, alpha)
             c.drawPath(path, fill)
-            fill.shader = null
+            Theme.endLinear(fill)
         } else if (x0 > cam.x) {
             quad(x0, y0, zf, x0, y1, zf, x0, y1, z1, x0, y0, z1)
-            fill.shader = if (sideDark != null) LinearGradient(cam.sx(x0, zf), 0f, cam.sx(x0, z1), 0f, Theme.withAlpha(side, alpha), Theme.withAlpha(sideDark, alpha), Shader.TileMode.CLAMP) else null
-            fill.color = Theme.withAlpha(side, alpha)
+            sideFill(sideDark, cam.sx(x0, zf), cam.sx(x0, z1), side, alpha)
             c.drawPath(path, fill)
-            fill.shader = null
+            Theme.endLinear(fill)
         }
         // front
         if (z0 >= cam.z + cam.near) {
             val r = faceRect(x0, y0, x1, y1, z0)
-            fill.shader = if (frontTop != frontBottom) LinearGradient(0f, r.top, 0f, r.bottom, Theme.withAlpha(frontTop, alpha), Theme.withAlpha(frontBottom, alpha), Shader.TileMode.CLAMP) else null
-            fill.color = Theme.withAlpha(frontTop, alpha)
-            c.drawRect(r, fill)
             fill.shader = null
+            fill.color = Theme.withAlpha(frontTop, alpha)
+            if (frontTop != frontBottom) Theme.linear(fill, 0f, r.top, 0f, r.bottom, frontTop, frontBottom, alpha)
+            c.drawRect(r, fill)
+            Theme.endLinear(fill)
         }
+    }
+
+    private fun sideFill(sideDark: Int?, sx0: Float, sx1: Float, side: Int, alpha: Float) {
+        fill.shader = null
+        fill.color = Theme.withAlpha(side, alpha)
+        if (sideDark != null) Theme.linear(fill, sx0, 0f, sx1, 0f, side, sideDark, alpha)
     }
 
     fun line(c: Canvas, x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float, color: Int, width: Float) {

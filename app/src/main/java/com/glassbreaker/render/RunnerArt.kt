@@ -29,10 +29,11 @@ object RunnerArt {
 
     private fun rr(l: Float, b: Float, rt: Float, t: Float, rad: Float, col: Int, top: Int? = null) {
         r.set(l, b, rt, t)
-        f.shader = if (top != null) LinearGradient(0f, t, 0f, b, top, col, Shader.TileMode.CLAMP) else null
-        f.color = col
-        canvas.drawRoundRect(r, rad, rad, f)
         f.shader = null
+        f.color = col
+        if (top != null) Theme.linear(f, 0f, t, 0f, b, top, col)
+        canvas.drawRoundRect(r, rad, rad, f)
+        Theme.endLinear(f)
     }
 
     private lateinit var canvas: Canvas
