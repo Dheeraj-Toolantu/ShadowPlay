@@ -204,9 +204,10 @@ class Button(
         Theme.fill.color = Theme.withAlpha(0xFF1E0A4A.toInt(), a)
         c.drawRoundRect(rect, rad, rad, Theme.fill)
         rect.set(x, y, x + w, y + h)
-        Theme.fill.shader = LinearGradient(0f, y, 0f, y + h, Theme.withAlpha(if (selected) 0xFFA060FF.toInt() else 0xFF8A4CF0.toInt(), a), Theme.withAlpha(0xFF4A1EA8.toInt(), a), Shader.TileMode.CLAMP)
+        Theme.fill.color = 0xFF4A1EA8.toInt()
+        Theme.linear(Theme.fill, 0f, y, 0f, y + h, if (selected) 0xFFA060FF.toInt() else 0xFF8A4CF0.toInt(), 0xFF4A1EA8.toInt(), a)
         c.drawRoundRect(rect, rad, rad, Theme.fill)
-        Theme.fill.shader = null
+        Theme.endLinear(Theme.fill)
         Theme.fill.color = Theme.withAlpha(0x33FFFFFF, a)
         rect.set(x + rad * 0.6f, y + h * 0.08f, x + w - rad * 0.6f, y + h * 0.4f)
         c.drawRoundRect(rect, h * 0.16f, h * 0.16f, Theme.fill)
@@ -215,13 +216,17 @@ class Button(
         Theme.stroke.color = Theme.withAlpha(0xAAD8C0FF.toInt(), a)
         rect.set(x + 1f, y + 1f, x + w - 1f, y + h - 1f)
         c.drawRoundRect(rect, rad, rad, Theme.stroke)
-        val ir = h * 0.36f
+        val ir = h * 0.38f
         val icx = x + rad + 4f
         val icy = y + h / 2
+        // icon badge: solid accent disc (opaque paint, so the highlight's alpha above doesn't leak in)
+        Theme.fill.color = 0xFFFFFFFF.toInt()
         Theme.fill.shader = android.graphics.RadialGradient(icx - ir * 0.3f, icy - ir * 0.3f, ir * 1.4f, Theme.withAlpha(Theme.lerpColor(accent, 0xFFFFFFFF.toInt(), 0.35f), a), Theme.withAlpha(accent, a), Shader.TileMode.CLAMP)
         c.drawCircle(icx, icy, ir, Theme.fill)
         Theme.fill.shader = null
-        icon?.let { Icons.draw(c, it, icx, icy, ir * 1.15f, 0xFFFFFFFF.toInt(), a) }
+        Theme.stroke.color = Theme.withAlpha(0xCCFFFFFF.toInt(), a); Theme.stroke.strokeWidth = 3f
+        c.drawCircle(icx, icy, ir, Theme.stroke)
+        icon?.let { Icons.draw(c, it, icx, icy, ir * 1.1f, 0xFFFFFFFF.toInt(), a) }
         val ts = if (textSize > 0) textSize else h * 0.4f
         label?.let { Theme.drawText(c, it, icx + ir + 22f, y + h / 2 + ts * 0.36f, ts, Theme.TEXT, Theme.Font.TITLE, Paint.Align.LEFT, outline = 0x66000000, outlineW = ts * 0.1f, alpha = a) }
         Icons.draw(c, Icon.RIGHT, x + w - rad, y + h / 2, h * 0.34f, Theme.withAlpha(0xFFFFFFFF.toInt(), 0.7f), a)

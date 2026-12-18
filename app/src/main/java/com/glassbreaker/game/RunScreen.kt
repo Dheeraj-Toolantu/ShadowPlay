@@ -84,6 +84,11 @@ class RunScreen(
     private var music: Track? = null
     private var boostsUsed = ArrayList<String>()
 
+    private companion object {
+        const val HUD_BAR_Y = 88f
+        const val HUD_BAR_H = 78f
+    }
+
     private val pauseBtn = Button(icon = Icon.PAUSE, style = ButtonStyle.GHOST) { pause() }.apply { iconColor = 0xFFFFFFFF.toInt() }
     private var comboBannerT = 0f
     private var comboBannerN = 0
@@ -92,6 +97,25 @@ class RunScreen(
     private class Ripple(val x: Float, val y: Float, var t: Float, val hit: Boolean)
     private val ripples = ArrayList<Ripple>()
     private val tmp = RectF()
+
+    /** Caches a formatted HUD string until its value changes (String.format every frame churns memory). */
+    private class NumText(private val fmt: (Int) -> String) {
+        private var v = Int.MIN_VALUE
+        private var s = ""
+        fun of(n: Int): String { if (n != v) { v = n; s = fmt(n) }; return s }
+    }
+    private val levelText = NumText { "Lv. $it" }
+    private val distText = NumText { "%,d m".format(it) }
+    private val multText = NumText { "x$it" }
+    private val scoreText = NumText { "%,d".format(it) }
+    private val coinText = NumText { "%,d".format(it) }
+    private val comboPtsText = NumText { "+%,d".format(it) }
+    private val tierText = NumText { "${Difficulty.tierNames[it / 1000]}  ·  ${"%.2f".format((it % 1000) / 100f)}x" }
+    private val tierWidth = object {
+        private var key: String? = null
+        private var w = 0f
+        fun of(s: String): Float { if (s !== key) { key = s; w = Theme.textWidth(s, 20f) + 30f }; return w }
+    }
 
     init {
         widgets.add(pauseBtn)
@@ -136,7 +160,7 @@ class RunScreen(
     }
 
     override fun layout() {
-        pauseBtn.set(Game.W - 98f, Game.top + 20f, 78f, 78f)
+        pauseBtn.set(Game.W - 108f, Game.top + 20f + HUD_BAR_Y, 86f, HUD_BAR_H)
     }
 
     override fun enter() {
@@ -510,69 +534,89 @@ class RunScreen(
         }
     }
 
+    private var avatarBmp: android.graphics.Bitmap? = null
+    private var avatarFor: String? = null
+
+    /** Circular HUD portrait, painted once per character instead of every frame through a clip path. */
+    private fun avatar(): android.graphics.Bitmap {
+        val ch = r.character
+        avatarBmp?.let { if (avatarFor == ch.id) return it }
+        val k = 3f // supersampled so it stays crisp on high-density screens
+        val b = android.graphics.Bitmap.createBitmap((70f * k).toInt(), (70f * k).toInt(), android.graphics.Bitmap.Config.ARGB_8888)
+        val bc = Canvas(b)
+        bc.scale(k, k)
+        com.glassbreaker.render.RunnerArt.drawFront(bc, 35f, 35f + 1.6f * 120f + 6f, 120f, ch, 0f)
+        val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) }
+        bc.drawCircle(35f, 35f, 35f, mask)
+        avatarBmp = b
+        avatarFor = ch.id
+        return b
+    }
+
     private fun drawHud(c: Canvas) {
         val p = Game.profile
         val top = Game.top + 20f
-        // --- row 1: avatar + name/level (left), distance pill + pause (right)
+        // --- row 1: avatar + name/level (left), speed tier (right)
         val ax = 60f; val ay = top + 39f
         Theme.fill.shader = null
         Theme.fill.color = 0xFF2A1A5A.toInt()
         c.drawCircle(ax, ay, 38f, Theme.fill)
-        c.save()
-        tmpPath.reset(); tmpPath.addCircle(ax, ay, 35f, android.graphics.Path.Direction.CW)
-        c.clipPath(tmpPath)
-        com.glassbreaker.render.RunnerArt.drawFront(c, ax, ay + 1.6f * 120f + 6f, 120f, r.character, 0f)
-        c.restore()
+        tmp.set(ax - 35f, ay - 35f, ax + 35f, ay + 35f)
+        c.drawBitmap(avatar(), null, tmp, Textures.bmpPaint)
         Theme.stroke.shader = null; Theme.stroke.strokeWidth = 3f; Theme.stroke.color = 0xFFFFC531.toInt()
         c.drawCircle(ax, ay, 37f, Theme.stroke)
         Theme.drawText(c, r.character.name, ax + 48f, top + 30f, 26f, Theme.TEXT, Theme.Font.HEAD, Paint.Align.LEFT)
-        Theme.drawText(c, "Lv. ${p.playerLevel()}", ax + 48f, top + 56f, 20f, Theme.TEXT_DIM, Theme.Font.BODY_BOLD, Paint.Align.LEFT)
+        Theme.drawText(c, levelText.of(p.playerLevel()), ax + 48f, top + 56f, 20f, Theme.TEXT_DIM, Theme.Font.BODY_BOLD, Paint.Align.LEFT)
         Theme.progressBar(c, ax + 48f, top + 64f, 130f, 10f, p.levelProgress(), Theme.GOLD)
-        // distance pill with flag
-        val dx1 = Game.W - 110f; val dx0 = dx1 - 196f
-        Theme.hudCard(c, dx0, top + 8f, dx1, top + 70f, 31f)
-        // checkered flag
-        Theme.roundRect(c, dx0 + 22f, top + 20f, dx0 + 26f, top + 60f, 2f, 0xFFE8E8F0.toInt())
-        for (fy in 0 until 3) for (fx in 0 until 4) {
-            val col = if ((fx + fy) % 2 == 0) 0xFFFFFFFF.toInt() else 0xFF20203A.toInt()
-            val x0 = dx0 + 26f + fx * 7f; val y0 = top + 20f + fy * 7f + kotlin.math.sin(t * 6f + fx) * 1.5f
-            Theme.roundRect(c, x0, y0, x0 + 7f, y0 + 7f, 0f, col)
+        // tier chip (top right)
+        if (!sim.tutorialActive) {
+            val txt = tierText.of(sim.tier * 1000 + (sim.speed / Tuning.BASE_SPEED * 100f + 0.5f).toInt())
+            val tw = tierWidth.of(txt)
+            val tx1 = Game.W - 22f
+            Theme.hudCard(c, tx1 - tw, top + 22f, tx1, top + 56f, 17f, alpha = 0.85f, border = 0x55FF7A1A)
+            Theme.drawText(c, txt, tx1 - tw / 2, top + 46f, 20f, if (sim.tier >= 3) Theme.ORANGE else Theme.TEXT_DIM, Theme.Font.HEAD)
         }
-        Theme.drawText(c, "%,d m".format(sim.stats.distance.toInt()), dx1 - 18f, top + 52f, 34f, Theme.TEXT, Theme.Font.TITLE, Paint.Align.RIGHT)
-        // pause: blue rounded square behind the ghost button
-        tmp.set(pauseBtn.x, pauseBtn.y, pauseBtn.x + pauseBtn.w, pauseBtn.y + pauseBtn.h)
-        Theme.fill.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, 0xFF4A8CFF.toInt(), 0xFF1A44C8.toInt(), Shader.TileMode.CLAMP)
-        c.drawRoundRect(tmp, 20f, 20f, Theme.fill)
-        Theme.fill.shader = null
-        Theme.stroke.strokeWidth = 2.5f; Theme.stroke.color = 0xAAFFFFFF.toInt()
-        c.drawRoundRect(tmp, 20f, 20f, Theme.stroke)
-        // --- row 2: [xN multiplier | score | coins]
-        val by0 = top + 92f; val by1 = by0 + 74f
-        val bx0 = 26f; val bx1 = Game.W - 26f
+        // --- row 2: one bar [xN | score | coins | flag distance] with the pause button beside it
+        val by0 = top + HUD_BAR_Y; val by1 = by0 + HUD_BAR_H
+        val bx0 = 20f; val bx1 = pauseBtn.x - 12f
+        val midY = (by0 + by1) / 2
         Theme.hudCard(c, bx0, by0, bx1, by1, 24f)
         val mult = maxOf(1, sim.combo)
         val ms = 1f + comboPulse * 0.2f
-        tmp.set(bx0 + 8f, by0 + 8f, bx0 + 118f, by1 - 8f)
-        Theme.fill.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, 0xFF5A3A00.toInt(), 0xFF2A1600.toInt(), Shader.TileMode.CLAMP)
-        c.drawRoundRect(tmp, 16f, 16f, Theme.fill)
-        Theme.fill.shader = null
-        Theme.drawPunch(c, "x$mult", tmp.centerX(), tmp.bottom - 12f, 44f * ms, 0xFFFFF2A0.toInt(), 0xFFFFA000.toInt(), glow = if (mult > 1) Theme.ORANGE else 0, skew = 0f)
+        tmp.set(bx0 + 7f, by0 + 7f, bx0 + 112f, by1 - 7f)
+        Theme.linear(Theme.fill, 0f, tmp.top, 0f, tmp.bottom, 0xFFFFC531.toInt(), 0xFFE07800.toInt())
+        c.drawRoundRect(tmp, 18f, 18f, Theme.fill)
+        Theme.endLinear(Theme.fill)
+        Theme.stroke.shader = null; Theme.stroke.strokeWidth = 2.5f; Theme.stroke.color = 0xAAFFF4C0.toInt()
+        c.drawRoundRect(tmp, 18f, 18f, Theme.stroke)
+        Theme.drawPunch(c, multText.of(mult), tmp.centerX(), tmp.bottom - 13f, 44f * ms, 0xFFFFFFFF.toInt(), 0xFFFFF0B0.toInt(), glow = if (mult > 1) Theme.ORANGE else 0, skew = 0f)
         if (sim.combo >= 2) {
             val frac = (sim.comboT / com.glassbreaker.core.Effects.comboWindow(p.level(Upgrade.COMBO_TIME))).coerceIn(0f, 1f)
-            Theme.roundRect(c, tmp.left + 6f, tmp.bottom + 2f, tmp.left + 6f + (tmp.width() - 12f) * frac, tmp.bottom + 6f, 2f, Theme.ORANGE)
+            Theme.roundRect(c, tmp.left + 8f, tmp.bottom - 6f, tmp.left + 8f + (tmp.width() - 16f) * frac, tmp.bottom - 2f, 2f, 0xFFFFFFFF.toInt())
         }
-        Theme.drawText(c, "%,d".format(shownScore.toInt()), bx0 + 290f, by1 - 20f, 46f, Theme.TEXT, Theme.Font.TITLE)
+        Theme.drawText(c, scoreText.of(shownScore.toInt()), bx0 + 126f, by1 - 22f, 42f, Theme.TEXT, Theme.Font.TITLE, Paint.Align.LEFT)
+        // coins
         val cs = 1f + coinPulse * 0.25f
-        Theme.coin(c, bx1 - 190f, (by0 + by1) / 2, 22f * cs)
-        Theme.drawText(c, "%,d".format(sim.stats.coins), bx1 - 22f, by1 - 22f, 40f, Theme.GOLD, Theme.Font.TITLE, Paint.Align.RIGHT)
-        // tier chip
-        if (!sim.tutorialActive) {
-            val tierName = Difficulty.tierNames[sim.tier]
-            val txt = "$tierName  ·  ${"%.2f".format(sim.speed / Tuning.BASE_SPEED)}x"
-            val tw = Theme.textWidth(txt, 20f) + 30f
-            Theme.hudCard(c, bx1 - tw, by1 + 10f, bx1, by1 + 44f, 17f, alpha = 0.85f, border = 0x55FF7A1A)
-            Theme.drawText(c, txt, bx1 - tw / 2, by1 + 34f, 20f, if (sim.tier >= 3) Theme.ORANGE else Theme.TEXT_DIM, Theme.Font.HEAD)
+        val ccx = bx0 + 300f
+        Theme.coin(c, ccx, midY, 19f * cs)
+        Theme.drawText(c, coinText.of(sim.stats.coins), ccx + 26f, by1 - 24f, 34f, Theme.GOLD, Theme.Font.TITLE, Paint.Align.LEFT)
+        // divider, then the checkered flag and distance
+        val fx0 = bx0 + 420f
+        Theme.roundRect(c, fx0, by0 + 16f, fx0 + 2f, by1 - 16f, 1f, 0x44FFFFFF)
+        Theme.roundRect(c, fx0 + 14f, by0 + 18f, fx0 + 17f, by1 - 16f, 1.5f, 0xFFE8E8F0.toInt())
+        for (fy in 0 until 3) for (fx in 0 until 4) {
+            val col = if ((fx + fy) % 2 == 0) 0xFFFFFFFF.toInt() else 0xFF20203A.toInt()
+            val x0 = fx0 + 17f + fx * 6f; val y0 = by0 + 18f + fy * 6f + kotlin.math.sin(t * 6f + fx) * 1.2f
+            Theme.roundRect(c, x0, y0, x0 + 6f, y0 + 6f, 0f, col)
         }
+        Theme.drawText(c, distText.of(sim.stats.distance.toInt()), bx1 - 14f, by1 - 24f, 32f, Theme.TEXT, Theme.Font.TITLE, Paint.Align.RIGHT)
+        // pause: blue rounded square behind the ghost button
+        tmp.set(pauseBtn.x, pauseBtn.y, pauseBtn.x + pauseBtn.w, pauseBtn.y + pauseBtn.h)
+        Theme.linear(Theme.fill, 0f, tmp.top, 0f, tmp.bottom, 0xFF4A8CFF.toInt(), 0xFF1A44C8.toInt())
+        c.drawRoundRect(tmp, 22f, 22f, Theme.fill)
+        Theme.endLinear(Theme.fill)
+        Theme.stroke.strokeWidth = 2.5f; Theme.stroke.color = 0xAAFFFFFF.toInt()
+        c.drawRoundRect(tmp, 22f, 22f, Theme.stroke)
         // power-up timers (left column)
         var py = by1 + 14f
         fun timer(k: PowerUp, left: Float, total: Float) {
@@ -614,11 +658,11 @@ class RunScreen(
         // red slash ribbon
         tmpPath.reset()
         tmpPath.moveTo(cx - 200f, cy + 18f); tmpPath.lineTo(cx + 210f, cy + 4f); tmpPath.lineTo(cx + 190f, cy + 62f); tmpPath.lineTo(cx - 170f, cy + 70f); tmpPath.close()
-        Theme.fill.shader = LinearGradient(cx - 200f, 0f, cx + 210f, 0f, Theme.withAlpha(0x00E8102A, a), Theme.withAlpha(0xFFE8102A.toInt(), a), Shader.TileMode.CLAMP)
+        Theme.linear(Theme.fill, cx - 200f, 0f, cx + 210f, 0f, 0x00E8102A, 0xFFE8102A.toInt(), a)
         c.drawPath(tmpPath, Theme.fill)
-        Theme.fill.shader = null
+        Theme.endLinear(Theme.fill)
         Theme.drawPunch(c, "COMBO x$comboBannerN", cx, cy, 66f, 0xFFFFF4B0.toInt(), 0xFFFFA000.toInt(), glow = Theme.ORANGE, alpha = a)
-        Theme.drawPunch(c, "+%,d".format(comboShownPts), cx + 30f, cy + 56f, 42f, 0xFFFFFFFF.toInt(), 0xFFFFD0D0.toInt(), alpha = a)
+        Theme.drawPunch(c, comboPtsText.of(comboShownPts), cx + 30f, cy + 56f, 42f, 0xFFFFFFFF.toInt(), 0xFFFFD0D0.toInt(), alpha = a)
         c.restore()
     }
 

@@ -3,6 +3,7 @@ package com.glassbreaker.engine
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import com.glassbreaker.audio.AudioManager
@@ -11,6 +12,7 @@ import com.glassbreaker.data.SaveManager
 import com.glassbreaker.ui.Theme
 import com.glassbreaker.ui.TouchEvent
 import com.glassbreaker.ui.Widget
+import kotlin.math.abs
 
 /**
  * Global services. The game is portrait: everything is drawn on a virtual canvas 720 units wide;
@@ -141,6 +143,13 @@ class GameView(ctx: Context, first: Screen) : View(ctx) {
     private var fade = 1f
     private var fadingOut = false
     private var last = 0L
+    /** Vsync timestamp of the frame being drawn, from [Choreographer]. */
+    private var frameNanos = 0L
+    private var smoothDt = 1f / 60f
+    private val frameCallback = Choreographer.FrameCallback { t ->
+        frameNanos = t
+        invalidate()
+    }
     private var scale = 1f
     private var laidOut = false
 
@@ -177,12 +186,27 @@ class GameView(ctx: Context, first: Screen) : View(ctx) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val now = System.nanoTime()
-        val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceIn(0f, 0.05f)
+        // Step the game with vsync timestamps rather than System.nanoTime() at draw time: draw
+        // time jitters by a few ms frame to frame, which showed up as uneven motion (judder).
+        val now = if (frameNanos != 0L) frameNanos else System.nanoTime()
+        val dt = if (last == 0L) smoothDt else ((now - last) / 1e9f).coerceIn(0f, 0.05f)
         last = now
-        tick(dt)
+        if (dt > 0f) {
+            // light smoothing absorbs single-frame hiccups; real rate changes pass through quickly
+            smoothDt = if (abs(dt - smoothDt) > smoothDt * 0.5f) dt else smoothDt + (dt - smoothDt) * 0.3f
+            tick(smoothDt)
+        }
         render(canvas)
-        postInvalidateOnAnimation()
+        // next frame: the callback runs on the next vsync and invalidates, so the loop stops by
+        // itself whenever the view is not being drawn (app in background)
+        val ch = Choreographer.getInstance()
+        ch.removeFrameCallback(frameCallback) // at most one pending, even if drawn twice in a frame
+        ch.postFrameCallback(frameCallback)
+    }
+
+    override fun onDetachedFromWindow() {
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        super.onDetachedFromWindow()
     }
 
     /** Advances transitions and the active screen by [dt] seconds. */
@@ -233,7 +257,7 @@ class GameView(ctx: Context, first: Screen) : View(ctx) {
     }
 
     fun back() = screen.handleBack()
-    fun pause() { last = 0L; screen.onPause() }
+    fun pause() { last = 0L; frameNanos = 0L; screen.onPause() }
 }
 
 fun easeOutBack(t: Float): Float {

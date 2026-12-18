@@ -7,3 +7,6 @@ local.properties
 captures/
 .kotlin/
 build-output/
+keystore.properties
+*.jks
+*.keystore

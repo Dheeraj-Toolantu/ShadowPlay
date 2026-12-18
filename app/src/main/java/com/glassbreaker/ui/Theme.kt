@@ -4,6 +4,7 @@ import android.content.res.AssetManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -58,6 +59,54 @@ object Theme {
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val tmpRect = RectF()
     private val tmpPath = Path()
+
+    // ---------------------------------------------------------------- shaders
+    private val gradCache = HashMap<Long, LinearGradient>()
+    private val gradMatrix = Matrix()
+    private val gradVals = FloatArray(9).also { it[8] = 1f }
+
+    private var linPaint: Paint? = null
+    private var linAlpha = 255
+
+    /**
+     * Sets a two-stop linear gradient on [p], running from [c0] at (x0, y0) to [c1] at (x1, y1),
+     * faded by [alpha]. One unit gradient per colour pair is cached and positioned with its local
+     * matrix, so per-frame drawing allocates no new shader objects.
+     *
+     * Like a freshly built gradient, the result is also scaled by the alpha the paint already has
+     * (the art was tuned with that). Call [endLinear] after drawing to clear the shader and put the
+     * paint's alpha back.
+     */
+    fun linear(p: Paint, x0: Float, y0: Float, x1: Float, y1: Float, c0: Int, c1: Int, alpha: Float = 1f) {
+        val key = (c0.toLong() shl 32) or (c1.toLong() and 0xFFFFFFFFL)
+        var g = gradCache[key]
+        if (g == null) {
+            if (gradCache.size >= 512) gradCache.clear()
+            g = LinearGradient(0f, 0f, 1f, 0f, c0, c1, Shader.TileMode.CLAMP)
+            gradCache[key] = g
+        }
+        var dx = x1 - x0
+        var dy = y1 - y0
+        if (dx * dx + dy * dy < 1e-8f) { dx = 0f; dy = 1e-4f }
+        // maps the unit axis (0,0)→(1,0) onto (x0,y0)→(x1,y1); the perpendicular axis follows
+        val v = gradVals
+        v[0] = dx; v[1] = -dy; v[2] = x0
+        v[3] = dy; v[4] = dx; v[5] = y0
+        v[6] = 0f; v[7] = 0f
+        gradMatrix.setValues(v)
+        g.setLocalMatrix(gradMatrix)
+        val prev = p.alpha
+        p.shader = g
+        p.alpha = (prev * alpha.coerceIn(0f, 1f)).toInt()
+        linPaint = p
+        linAlpha = prev
+    }
+
+    /** Clears the shader set by [linear] and restores the paint's previous alpha. */
+    fun endLinear(p: Paint) {
+        p.shader = null
+        if (linPaint === p) { p.alpha = linAlpha; linPaint = null }
+    }
 
     fun withAlpha(color: Int, a: Float): Int = Color.argb((Color.alpha(color) * a.coerceIn(0f, 1f)).toInt(), Color.red(color), Color.green(color), Color.blue(color))
 
@@ -139,9 +188,9 @@ object Theme {
         text.color = withAlpha(outline, alpha)
         c.drawText(s, x, y + size * 0.05f, text)
         text.style = Paint.Style.FILL
-        text.shader = LinearGradient(0f, y - size * 0.75f, 0f, y + size * 0.05f, withAlpha(top, alpha), withAlpha(bottom, alpha), Shader.TileMode.CLAMP)
+        linear(text, 0f, y - size * 0.75f, 0f, y + size * 0.05f, top, bottom, alpha)
         c.drawText(s, x, y, text)
-        text.shader = null
+        endLinear(text)
         text.textSkewX = 0f
     }
 
@@ -183,18 +232,18 @@ object Theme {
         fill.color = withAlpha(0x77000000, alpha)
         c.drawRoundRect(tmpRect, radius, radius, fill)
         tmpRect.set(l, t, r, b)
-        fill.shader = LinearGradient(0f, t, 0f, b, withAlpha(top, alpha), withAlpha(bottom, alpha), Shader.TileMode.CLAMP)
+        linear(fill, 0f, t, 0f, b, top, bottom, alpha)
         c.drawRoundRect(tmpRect, radius, radius, fill)
-        fill.shader = null
+        endLinear(fill)
         if (borderW > 0f) {
             stroke.shader = null
             stroke.strokeWidth = borderW + 6f
             stroke.color = withAlpha(border, 0.14f * alpha)
             c.drawRoundRect(tmpRect, radius, radius, stroke)
             stroke.strokeWidth = borderW
-            stroke.shader = LinearGradient(0f, t, 0f, b, withAlpha(lerpColor(border, Color.WHITE, 0.35f), alpha), withAlpha(shade(border, 0.45f), alpha), Shader.TileMode.CLAMP)
+            linear(stroke, 0f, t, 0f, b, lerpColor(border, Color.WHITE, 0.35f), shade(border, 0.45f), alpha)
             c.drawRoundRect(tmpRect, radius, radius, stroke)
-            stroke.shader = null
+            endLinear(stroke)
         }
     }
 
@@ -219,9 +268,9 @@ object Theme {
 
     fun gradientRect(c: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float, top: Int, bottom: Int) {
         tmpRect.set(l, t, r, b)
-        fill.shader = LinearGradient(0f, t, 0f, b, top, bottom, Shader.TileMode.CLAMP)
+        linear(fill, 0f, t, 0f, b, top, bottom)
         c.drawRoundRect(tmpRect, radius, radius, fill)
-        fill.shader = null
+        endLinear(fill)
     }
 
     fun progressBar(c: Canvas, l: Float, t: Float, w: Float, h: Float, frac: Float, color: Int = CYAN, label: String? = null, alpha: Float = 1f) {
@@ -237,9 +286,9 @@ object Theme {
         if (f > 0.01f) {
             val fw = (w - 4f) * f
             tmpRect.set(l + 2f, t + 2f, l + 2f + fw.coerceAtLeast(h - 4f), t + h - 2f)
-            fill.shader = LinearGradient(0f, t, 0f, t + h, withAlpha(lerpColor(color, Color.WHITE, 0.4f), alpha), withAlpha(shade(color, 0.7f), alpha), Shader.TileMode.CLAMP)
+            linear(fill, 0f, t, 0f, t + h, lerpColor(color, Color.WHITE, 0.4f), shade(color, 0.7f), alpha)
             c.drawRoundRect(tmpRect, (h - 4f) / 2, (h - 4f) / 2, fill)
-            fill.shader = null
+            endLinear(fill)
         }
         if (label != null) drawText(c, label, l + w / 2, t + h * 0.74f, h * 0.7f, TEXT, Font.BODY_BOLD, outline = 0xFF050820.toInt(), outlineW = 3f, alpha = alpha)
     }
@@ -261,10 +310,10 @@ object Theme {
 
     fun star(c: Canvas, cx: Float, cy: Float, r: Float, filled: Boolean = true, alpha: Float = 1f) {
         starPath(starP, cx, cy, r)
-        fill.shader = if (filled) LinearGradient(0f, cy - r, 0f, cy + r, withAlpha(0xFFFFF3A8.toInt(), alpha), withAlpha(0xFFFFA800.toInt(), alpha), Shader.TileMode.CLAMP)
-        else LinearGradient(0f, cy - r, 0f, cy + r, withAlpha(0xFF2A3A78.toInt(), alpha), withAlpha(0xFF141E48.toInt(), alpha), Shader.TileMode.CLAMP)
+        if (filled) linear(fill, 0f, cy - r, 0f, cy + r, 0xFFFFF3A8.toInt(), 0xFFFFA800.toInt(), alpha)
+        else linear(fill, 0f, cy - r, 0f, cy + r, 0xFF2A3A78.toInt(), 0xFF141E48.toInt(), alpha)
         c.drawPath(starP, fill)
-        fill.shader = null
+        endLinear(fill)
         stroke.strokeWidth = r * 0.12f
         stroke.color = withAlpha(if (filled) 0xFFB35C00.toInt() else 0xFF3D5AA8.toInt(), alpha)
         c.drawPath(starP, stroke)
@@ -274,9 +323,9 @@ object Theme {
         fill.shader = null
         fill.color = withAlpha(0xFFB36B00.toInt(), alpha)
         c.drawCircle(cx, cy + r * 0.12f, r, fill)
-        fill.shader = LinearGradient(0f, cy - r, 0f, cy + r, withAlpha(0xFFFFF4A0.toInt(), alpha), withAlpha(0xFFFFB000.toInt(), alpha), Shader.TileMode.CLAMP)
+        linear(fill, 0f, cy - r, 0f, cy + r, 0xFFFFF4A0.toInt(), 0xFFFFB000.toInt(), alpha)
         c.drawCircle(cx, cy, r, fill)
-        fill.shader = null
+        endLinear(fill)
         stroke.shader = null
         stroke.strokeWidth = r * 0.14f
         stroke.color = withAlpha(0xFFD98A00.toInt(), alpha)

@@ -109,7 +109,7 @@ All screenshots in `docs/screenshots` are rendered by the real drawing code in t
 
 ## Build
 
-Requirements: JDK 17 and the Android SDK (compile SDK 34). Native Kotlin, no third-party runtime
+Requirements: JDK 17 and the Android SDK (compile SDK 36). Native Kotlin, no third-party runtime
 libraries.
 
 ```bash
@@ -117,6 +117,10 @@ gradle :app:assembleDebug
 ```
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+For Google Play, build an app bundle with `gradle :app:bundleRelease`. Release builds are unsigned
+unless a git-ignored `keystore.properties` provides the upload key. The full publishing guide, store
+listing text, policy answers and store graphics are in [`docs/play-store`](docs/play-store/README.md).
 
 ## Tests
 

@@ -1,9 +1,7 @@
 package com.glassbreaker.render
 
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
 import com.glassbreaker.core.GlassType
 import com.glassbreaker.core.Obstacle
 import com.glassbreaker.core.WorldDef
@@ -179,9 +177,10 @@ class GlassFx(private val d: Draw3D) {
             if (o.glass == GlassType.BOSS) bossBehind(c, o, l, tp, rt, b, t, a)
             // glass body: bright blue pane with an inner glow
             val pulse = if (o.glass == GlassType.NEON) 0.12f * sin(t * 6f) else 0f
-            d.fill.shader = LinearGradient(l, tp, rt, b, Theme.withAlpha(Theme.lerpColor(color, 0xFFFFFFFF.toInt(), 0.3f), a * (0.62f + pulse)), Theme.withAlpha(Theme.shade(color, 0.7f), a * 0.38f), Shader.TileMode.CLAMP)
+            val bodyA = 0.62f + pulse
+            Theme.linear(d.fill, l, tp, rt, b, Theme.lerpColor(color, 0xFFFFFFFF.toInt(), 0.3f), Theme.withAlpha(Theme.shade(color, 0.7f), 0.38f / bodyA), a * bodyA)
             c.drawRect(r, d.fill)
-            d.fill.shader = null
+            Theme.endLinear(d.fill)
             Textures.drawGlow(c, (l + rt) / 2, (tp + b) / 2, wpx * 0.55f, color, 0.28f * a)
             // reflections
             reflect(c, l, tp, wpx, hpx, 0.12f, 0.22f, 0.3f * a)
@@ -236,9 +235,9 @@ class GlassFx(private val d: Draw3D) {
         d.path.reset()
         d.path.moveTo(cx - u * 1.9f, by); d.path.lineTo(cx - u * 2.2f, by - u * 2.1f); d.path.lineTo(cx - u * 1.0f, by - u * 2.5f)
         d.path.lineTo(cx + u * 1.0f, by - u * 2.5f); d.path.lineTo(cx + u * 2.2f, by - u * 2.1f); d.path.lineTo(cx + u * 1.9f, by); d.path.close()
-        d.fill.shader = LinearGradient(0f, by - u * 2.5f, 0f, by, Theme.withAlpha(0xFF4A3A6A.toInt(), a), Theme.withAlpha(0xFF1A1028.toInt(), a), Shader.TileMode.CLAMP)
+        Theme.linear(d.fill, 0f, by - u * 2.5f, 0f, by, 0xFF4A3A6A.toInt(), 0xFF1A1028.toInt(), a)
         c.drawPath(d.path, d.fill)
-        d.fill.shader = null
+        Theme.endLinear(d.fill)
         // reactor core
         val pulse = 0.7f + 0.3f * sin(t * 6f)
         Textures.drawGlow(c, cx, by - u * 1.5f, u * 0.9f, 0xFFFF6A1A.toInt(), pulse * a)
@@ -271,9 +270,9 @@ class GlassFx(private val d: Draw3D) {
         d.path.lineTo(l + w * (at + width - 0.35f).coerceAtLeast(0f), t + h); d.path.lineTo(l + w * (at - 0.35f).coerceAtLeast(0f), t + h)
         d.path.close()
         c.save(); c.clipRect(l, t, l + w, t + h)
-        d.fill.shader = LinearGradient(l, t, l, t + h, Theme.withAlpha(0xFFFFFFFF.toInt(), alpha), Theme.withAlpha(0xFFFFFFFF.toInt(), alpha * 0.15f), Shader.TileMode.CLAMP)
+        Theme.linear(d.fill, l, t, l, t + h, 0xFFFFFFFF.toInt(), 0x26FFFFFF, alpha)
         c.drawPath(d.path, d.fill)
-        d.fill.shader = null
+        Theme.endLinear(d.fill)
         c.restore()
     }
 

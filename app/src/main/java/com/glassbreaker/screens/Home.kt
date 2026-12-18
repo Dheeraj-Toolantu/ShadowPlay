@@ -101,6 +101,7 @@ class SplashScreen : Screen() {
 }
 
 class HomeScreen : Screen() {
+    private val ring = android.graphics.RectF()
     private val play = Button("PLAY", Icon.PLAY, ButtonStyle.PRIMARY) { startRun() }
     private val settings = Button(icon = Icon.SETTINGS, style = ButtonStyle.ROUND) { Game.go(SettingsScreen()) }
     private val menu = listOf(
@@ -134,8 +135,9 @@ class HomeScreen : Screen() {
         settings.set(Game.W - 106f, Game.top + 24f, 84f, 84f)
         val rowH = 84f; val gap = 14f
         val listTop = b - 150f - menu.size * (rowH + gap)
-        menu.forEachIndexed { i, m -> m.set(90f, listTop + i * (rowH + gap), Game.W - 180f, rowH) }
-        play.set(130f, listTop - 158f, Game.W - 260f, 128f)
+        menu.forEachIndexed { i, m -> m.set(70f, listTop + i * (rowH + gap), Game.W - 140f, rowH) }
+        // PLAY sits in the left column under the logo, the hero stands to its right
+        play.set(34f, listTop - 168f, 384f, 128f)
         val sw = 74f
         small.forEachIndexed { i, s -> s.set(Game.W / 2 - 1.5f * 150f + 75f - sw / 2 + i * 150f, b - 128f, sw, sw) }
         val p = Game.profile
@@ -158,27 +160,31 @@ class HomeScreen : Screen() {
         Theme.progressBar(c, 104f, Game.top + 72f, 176f, 14f, p.levelProgress(), Theme.CYAN)
         Theme.coinBadge(c, Game.W - 300f, Game.top + 40f, 180f, 56f, p.coins)
 
-        Logo.draw(c, Game.W / 2, Game.top + 250f, 0.95f, t)
-        // best distance chip
-        val chipY = Game.top + 370f
-        Theme.hudCard(c, Game.W / 2 - 170f, chipY, Game.W / 2 + 170f, chipY + 56f, 28f, border = 0x88FFC531.toInt())
-        Icons.draw(c, Icon.TROPHY, Game.W / 2 - 132f, chipY + 28f, 32f, Theme.GOLD)
-        Theme.drawText(c, "BEST  ${"%,d".format(p.bestDistance)} m", Game.W / 2 + 16f, chipY + 39f, 30f, Theme.TEXT, Theme.Font.TITLE)
-
-        // hero on a glowing platform
+        // large hero on a glowing platform, to the right of the logo and PLAY
         val hero = Catalog.character(p.character)
         val ball = Catalog.ball(p.ball)
-        val feet = play.y - 26f
-        val u = min(185f, (feet - chipY - 80f) / 1.95f)
-        drawShardBurst(c, Game.W / 2, feet - u * 1.1f, u * 1.6f)
-        Textures.drawGlow(c, Game.W / 2, feet, 220f, Theme.CYAN, 0.45f)
+        val feet = play.y + play.h - 6f
+        val u = min(300f, (feet - Game.top - 150f) / 1.95f)
+        val hx = Game.W - 40f - u * 0.5f
+        drawShardBurst(c, hx, feet - u * 1.1f, u * 1.05f)
+        Textures.drawGlow(c, hx, feet, u * 0.9f, Theme.CYAN, 0.5f)
         Theme.stroke.shader = null
         Theme.stroke.strokeWidth = 3f
         Theme.stroke.color = Theme.withAlpha(Theme.CYAN, 0.7f)
-        val rr = android.graphics.RectF(Game.W / 2 - 150f, feet - 22f, Game.W / 2 + 150f, feet + 22f)
-        c.drawOval(rr, Theme.stroke)
-        RunnerArt.drawFront(c, Game.W / 2, feet, u, hero, t, Pose.IDLE, ball.light, ball.dark)
-        Theme.drawText(c, hero.name.uppercase(), Game.W / 2 + 175f, feet - u * 1.5f, 30f, Theme.withAlpha(Theme.TEXT, 0.9f), Theme.Font.TITLE, skew = -0.15f)
+        ring.set(hx - u * 0.55f, feet - u * 0.08f, hx + u * 0.55f, feet + u * 0.08f)
+        c.drawOval(ring, Theme.stroke)
+        RunnerArt.drawFront(c, hx, feet, u, hero, t, Pose.IDLE, ball.light, ball.dark)
+        // logo and best-distance chip in the left column
+        val lx = 236f
+        Logo.draw(c, lx, Game.top + 235f, 0.8f, t)
+        val chipY = Game.top + 360f
+        Theme.hudCard(c, lx - 170f, chipY, lx + 170f, chipY + 56f, 28f, border = 0x88FFC531.toInt())
+        Icons.draw(c, Icon.TROPHY, lx - 132f, chipY + 28f, 32f, Theme.GOLD)
+        Theme.drawText(c, "BEST  ${"%,d".format(p.bestDistance)} m", lx + 16f, chipY + 39f, 30f, Theme.TEXT, Theme.Font.TITLE)
+        // runner name tag between the chip and PLAY
+        val tagY = (chipY + 56f + play.y) / 2
+        Theme.drawText(c, hero.name.uppercase(), lx, tagY + 6f, 40f, Theme.withAlpha(Theme.TEXT, 0.92f), Theme.Font.TITLE, skew = -0.15f)
+        Theme.drawText(c, "LV ${p.playerLevel()} RUNNER", lx, tagY + 38f, 20f, Theme.TEXT_DIM, Theme.Font.HEAD)
         drawWidgets(c)
         drawOverlays(c)
     }

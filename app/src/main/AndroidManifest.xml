@@ -8,6 +8,8 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:appCategory="game"
+        android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.GlassBreaker"
         android:hardwareAccelerated="true">
         <activity

@@ -32,6 +32,10 @@ class MainActivity : Activity() {
         Game.view = view
         setContentView(view)
         hideSystemUi()
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            // Android 13+: back gestures arrive here (on Android 16, onBackPressed is no longer called)
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { view.back() }
+        }
     }
 
     private fun hideSystemUi() {
@@ -66,6 +70,7 @@ class MainActivity : Activity() {
         Game.audio.resume()
     }
 
+    /** Android 12 and older. */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         view.back()
